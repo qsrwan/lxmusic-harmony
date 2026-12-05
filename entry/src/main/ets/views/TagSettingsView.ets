@@ -39,6 +39,8 @@ export struct TagSettingsView {
   @State syncStatus: string = '';
   @State storeCount: number = 0;
   @State llmCount: number = 0;
+  /** 打标最短间隔（秒） */
+  @StorageLink('recommend_tag_interval') tagInterval: number = 180;
   /** 实验：歌词判语种 */
   @StorageLink('recommend_lyric_lang') lyricLang: boolean = true;
   /** 云端打标是否开思考 */
@@ -62,6 +64,14 @@ export struct TagSettingsView {
 
   private tagLlmCount(): number {
     return TagStore.getInstance().llmCount();
+  }
+
+  private intervalLabel(sec: number): string {
+    if (sec < 60) {
+      return `${sec} 秒`;
+    }
+    const min: number = Math.floor(sec / 60);
+    return `${min} 分钟`;
   }
 
   private refreshCounts(): void {
@@ -216,6 +226,38 @@ export struct TagSettingsView {
               + '歌名里全是汉字时（如《純愛エンドレス》《불꽃》），只有歌词能分出语种；'
               + '但纯音乐、无人声说唱、歌词没上传的歌会判不出来，所以默认开、可关。\n'
               + '关掉后：语种仍由歌名文字与模型判断，纯音乐/片段这些客观标签不受影响。',
+          })
+
+          // ---- 打标最短间隔（标题与选项各占一行）----
+          Column({ space: 8 }) {
+            Text('打标最短间隔')
+              .fontSize(15)
+              .fontColor(C_TEXT)
+              .width('100%')
+              .textAlign(TextAlign.Start)
+            Row({ space: 6 }) {
+              ForEach([60, 180, 360, 720], (sec: number) => {
+                Text(this.intervalLabel(sec))
+                  .fontSize(12.5)
+                  .fontColor(this.tagInterval === sec ? Color.White : C_TEXT)
+                  .backgroundColor(this.tagInterval === sec ? C_RED : C_BG)
+                  .borderRadius(8)
+                  .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                  .onClick(() => {
+                    this.tagInterval = sec;
+                    RecommendSettings.getInstance().setTagIntervalSec(sec);
+                    this.status = `打标最短间隔：${this.intervalLabel(sec)}`;
+                  })
+              }, (sec: number) => 'iv_' + sec)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          HintText({
+            text: '一次建池会分 5 步增量入库，每步都可能触发打标。间隔就是「两次打标之间至少隔多久」，'
+              + '防止一轮建池连跑 5 轮模型。\n'
+              + '60 秒：频繁换新时更及时，但更费 token；180 秒（默认）够覆盖一轮建池；'
+              + '360/720 秒更省，代价是新歌的标签要晚点才生效。',
           })
 
           // ---- 标签维度入口 ----

@@ -27,6 +27,14 @@ const DOMAIN: number = 0x0001;
 const TAG: string = 'TagService';
 /** 一次 run 最多问多少首（防止第一次建池就烧穿） */
 const MAX_PER_RUN: number = 1200;
+/**
+ * 两次打标的最小间隔。
+ *
+ * 一次建池会分 5 步增量入库（finishRest 里每步一次 applyLibrary），每次都会调
+ * maybeRunTagging —— 不节流的话一轮「换新」能连跑 5 次模型，每次最多 1200 首。
+ * 3 分钟足够覆盖一轮建池，又不影响用户手工点「给当前池打标」之外的正常节奏。
+ */
+const MIN_INTERVAL_MS: number = 180000;
 /** 每批多少首 */
 const BATCH_SIZE: number = 100;
 /** 单轮最多探测多少首歌词（逐首请求，控制时长） */
@@ -73,9 +81,25 @@ export class TagService {
   }
 
   private running: boolean = false;
+  /** 上次打标结束时间（节流用） */
+  private lastFinishedAt: number = 0;
   private lastMsg: string = '';
   private lastCount: number = 0;
   private lastMs: number = 0;
+
+  /** 距上次打标结束是否太近；返回空串表示可以跑，否则返回原因 */
+  throttleReason(): string {
+    if (this.lastFinishedAt === 0) {
+      return '';
+    }
+    const gap: number = Date.now() - this.lastFinishedAt;
+    // 间隔可在设置里改（60/180/360/720 秒），改小就意味着更频繁地花 token
+    const interval: number = RecommendSettings.getInstance().getTagIntervalSec() * 1000;
+    if (gap >= interval) {
+      return '';
+    }
+    return `距上次打标 ${Math.round(gap / 1000)} 秒（最短间隔 ${Math.round(interval / 1000)} 秒）`;
+  }
 
   isRunning(): boolean {
     return this.running;
@@ -161,26 +185,16 @@ export class TagService {
       }
 
       // 第三步：挑出「还缺风格/情绪」的，送去问模型（有上限，防一次烧穿）
+      const seenKeys: Set<string> = new Set<string>();
       for (const item of items) {
-        const tags: string[] = store.get(item.name, item.singer);
-        if (tags.length > 0 && !objectiveOnly(tags)) {
-          continue;
-        }
-        if (hasTag(tags, DIM_VERSION, '伴奏')) {
-          continue;
-        }
-        if (hasTag(tags, '风格', '纯音乐')) {
-          continue;
-        }
-        pending.push(item);
-        if (pending.length >= MAX_PER_RUN) {
-          break;
-        }
-      }
-      // 第三步：挑出「还缺风格/情绪」的，送去问模型（有上限，防一次烧穿）
-      for (const item of items) {
-        const tags: string[] = store.get(item.name, item.singer);
+        // 宽松查表：标签是按归一 key 存的，歌名差个括号/空格就会 miss → 每轮重复打标
+        const tags: string[] = store.getLoose(item.name, item.singer);
         if (tags.length === 0 || objectiveOnly(tags)) {
+          const key: string = songKeyOfItem(item);
+          if (seenKeys.has(key)) {
+            continue;
+          }
+          seenKeys.add(key);
           if (hasTag(tags, DIM_VERSION, '伴奏')) {
             continue;
           }
@@ -196,6 +210,9 @@ export class TagService {
       }
       hilog.info(DOMAIN, TAG, '初筛：池子 %{public}d 首，规则标注 %{public}d，送模型 %{public}d',
         items.length, ruleHits, pending.length);
+      if (pending.length === 0) {
+        return;
+      }
 
       /** 本轮遇到的库外词（去重） */
       const unknownWords: Set<string> = new Set<string>();
@@ -277,6 +294,7 @@ export class TagService {
       hilog.warn(DOMAIN, TAG, '打标失败：%{public}s', String(e));
     } finally {
       this.running = false;
+      this.lastFinishedAt = Date.now();
     }
   }
 

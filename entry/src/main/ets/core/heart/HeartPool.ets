@@ -15,6 +15,7 @@
 
 import { relatedArtists } from './HeartArtistLinks';
 import { CollectedPlaylists } from '../sync/CollectedPlaylists';
+import { LocalLibrary } from '../sync/LocalLibrary';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { getBoardSongs, getBoards, getPlaylistDetail, getRecommendPlaylists, sortListOf,
   LxBoardItem, LxListDetail, LxPlaylistItem, LxSortItem } from '../music/MusicList';
@@ -797,6 +798,33 @@ export class HeartPool {
     let dropEmpty: number = 0;
     let dropDup: number = 0;
     let dropDismissed: number = 0;
+    let dropDisliked: number = 0;
+    /*
+     * 「不喜欢的歌曲」有两份名单，之前只认了推荐页长按那份（DismissedSongs），
+     * 设置在「同步 → 不喜欢的歌曲」里手动加的规则（LocalLibrary）完全没进过滤 ——
+     * 用户加了黑名单却发现心动模式照推。
+     *
+     * 规则串格式是 name@singer（洛雪同款）；歌手留空表示「只要歌名对上就算」。
+     */
+    const dislikedExact: Set<string> = new Set<string>();
+    const dislikedNames: Set<string> = new Set<string>();
+    try {
+      for (const rule of LocalLibrary.getInstance().dislikeRuleList()) {
+        const cut: number = rule.indexOf('@');
+        const n: string = (cut >= 0 ? rule.substring(0, cut) : rule).trim().toLowerCase();
+        const a: string = (cut >= 0 ? rule.substring(cut + 1) : '').trim().toLowerCase();
+        if (n.length === 0) {
+          continue;
+        }
+        if (a.length === 0) {
+          dislikedNames.add(n);
+        } else {
+          dislikedExact.add(n + '\u0001' + a);
+        }
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, '读取不喜欢名单失败');
+    }
     for (const song of songs) {
       const name: string = song.name.trim();
       const singer: string = song.singer.trim();
@@ -806,6 +834,12 @@ export class HeartPool {
       }
       if (DismissedSongs.getInstance().isDismissed(name, singer)) {
         dropDismissed += 1;
+        continue;
+      }
+      const ln: string = name.toLowerCase();
+      const ls: string = singer.toLowerCase();
+      if (dislikedNames.has(ln) || dislikedExact.has(ln + '\u0001' + ls)) {
+        dropDisliked += 1;
         continue;
       }
       const title: string = titleKeyOf(name);
@@ -830,8 +864,9 @@ export class HeartPool {
       }
       out.push(song);
     }
-    hilog.info(DOMAIN, TAG, '清洗池子：%{public}d → %{public}d（同名 %{public}d / 拉黑 %{public}d / 空字段 %{public}d）',
-      songs.length, out.length, dropDup, dropDismissed, dropEmpty);
+    hilog.info(DOMAIN, TAG,
+      '清洗池子：%{public}d → %{public}d（同名 %{public}d / 不感兴趣 %{public}d / 不喜欢名单 %{public}d / 空字段 %{public}d）',
+      songs.length, out.length, dropDup, dropDismissed, dropDisliked, dropEmpty);
     return out;
   }
 
