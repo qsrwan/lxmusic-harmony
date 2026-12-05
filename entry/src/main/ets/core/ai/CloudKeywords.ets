@@ -12,6 +12,7 @@
 import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { RecommendSettings } from '../settings/RecommendSettings';
 
 const DOMAIN: number = 0x0001;
 const TAG: string = 'CloudKeywords';
@@ -24,10 +25,23 @@ export class CloudKeywordConfig {
 }
 
 /** 拼 OpenAI 兼容请求体（非流式，一次要完整结果） */
-function buildBody(model: string, prompt: string): string {
+function buildBody(model: string, prompt: string, disableThinking: boolean = true): string {
   const messages: string = '[{"role":"user","content":' + JSON.stringify(prompt) + '}]';
+  /*
+   * 关掉思考模式。
+   *
+   * 实测（deepseek-flash，同一段打标提示词、10 首歌）：
+   *   关：891ms，输出 173 tokens
+   *   开：3269ms，输出 746 tokens（其中推理 586）
+   * 也就是说默认开着思考时，输出 token 是关闭时的 4.3 倍、耗时 3.7 倍 ——
+   * 打标/出关键词这种机械任务完全不需要推理，白花钱。
+   *
+   * 兼容性：DeepSeek 与智谱都认 `thinking.type`；个别 OpenAI 兼容服务不认这个字段
+   * 会返回 400，cloudChat 会去掉它重试一次。
+   */
+  const think: string = disableThinking ? ',"thinking":{"type":"disabled"}' : '';
   return '{"model":' + JSON.stringify(model) + ',"messages":' + messages
-    + ',"temperature":0.7,"stream":false}';
+    + ',"temperature":0.7,"stream":false' + think + '}';
 }
 
 /** 从 OpenAI 兼容响应里取 choices[0].message.content */
@@ -73,13 +87,37 @@ export async function cloudChat(config: CloudKeywordConfig, prompt: string): Pro
         'Content-Type': 'application/json',
         'Authorization': 'Bearer ' + config.apiKey.trim(),
       },
-      extraData: buildBody(config.model.trim().length > 0 ? config.model.trim() : 'deepseek-chat', prompt),
+      extraData: buildBody(config.model.trim().length > 0 ? config.model.trim() : 'deepseek-chat',
+        prompt, !RecommendSettings.getInstance().isAiThinking()),
       expectDataType: http.HttpDataType.STRING,
       connectTimeout: TIMEOUT_MS,
       readTimeout: TIMEOUT_MS,
     };
     const startedAt: number = Date.now();
-    const resp: http.HttpResponse = await request.request(url, options);
+    let resp: http.HttpResponse = await request.request(url, options);
+    /*
+     * 有的 OpenAI 兼容服务不认 `thinking` 字段（400）。这时去掉它重试一次：
+     * 宁可多花 token，也不能因为一个可选参数让整条链路失败。
+     */
+    if (resp.responseCode === 400) {
+      const body: string = typeof resp.result === 'string' ? resp.result as string : '';
+      if (body.indexOf('thinking') >= 0) {
+        hilog.warn(DOMAIN, TAG, '服务端不认 thinking 参数，去掉后重试');
+        const retryOptions: http.HttpRequestOptions = {
+          method: http.RequestMethod.POST,
+          header: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + config.apiKey.trim(),
+          },
+          extraData: buildBody(config.model.trim().length > 0 ? config.model.trim() : 'deepseek-chat',
+            prompt, false),
+          expectDataType: http.HttpDataType.STRING,
+          connectTimeout: TIMEOUT_MS,
+          readTimeout: TIMEOUT_MS,
+        };
+        resp = await request.request(url, retryOptions);
+      }
+    }
     const body: string = typeof resp.result === 'string' ? resp.result as string : '';
     hilog.info(DOMAIN, TAG, 'HTTP %{public}d，%{public}dms，%{public}d 字节',
       resp.responseCode, Date.now() - startedAt, body.length);
