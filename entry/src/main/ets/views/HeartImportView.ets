@@ -45,6 +45,9 @@ export struct HeartImportView {
   /** 上次成功导入的歌单 ID（0 = 没导入过），用来预填输入框 */
   @State lastImportText: string = '';
   @State message: string = '';
+  /** 收藏打散 / 收藏池（两项独立开关） */
+  @StorageLink('recommend_liked_spread') likedSpread: boolean = true;
+  @StorageLink('recommend_liked_pool') likedPool: boolean = false;
   /** 智能打标开关（卡片在下级页） */
   @StorageLink('recommend_tag_mode') tagMode: boolean = false;
   @State tagCount: number = 3;
@@ -169,7 +172,7 @@ export struct HeartImportView {
     this.tagBusy = true;
     this.tagStatus = '打标中…（' + items.length + ' 首）';
     const startedAt: number = Date.now();
-    void TagService.getInstance().run(items, () => {
+    void TagService.getInstance().run(items, null, () => {
       this.tagBusy = false;
       this.tagStatus = '完成：' + TagService.getInstance().status()
         + '（总 ' + (Date.now() - startedAt) + 'ms）';
@@ -452,18 +455,7 @@ export struct HeartImportView {
 
             // ---- 实验功能 ----
             Column({ space: 8 }) {
-              ToggleSetting({
-                label: '显示「刷歌」栏目',
-                value: this.shuangeEnabled,
-                onPick: (next: boolean) => {
-                  this.shuangeEnabled = next;
-                  RecommendSettings.getInstance().setShuangeEnabled(next);
-                },
-              })
-              HintText({
-                text: '推荐页「刷歌」那一行：歌来自 QQ 音乐的推荐流（get_radio_track，每次 5 首、'
-                  + '每次都不一样），需要登录 QQ 音乐。不想看就把这项关掉。',
-              })
+              // 「刷歌」栏目已固定显示（原来的开关去掉了：默认就是要看）
               Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
               Text('召回关键词来源')
                 .fontSize(15)
@@ -601,6 +593,39 @@ export struct HeartImportView {
             .padding({ left: 16, right: 16, top: 14, bottom: 14 })
             .borderRadius(R_CARD)
             .backgroundColor(C_CARD)
+
+          // ---- 收藏的两项独立开关 ----
+          Column({ space: 8 }) {
+            ToggleSetting({
+              label: '收藏的歌均匀打散',
+              value: this.likedSpread,
+              onPick: (next: boolean) => {
+                this.likedSpread = next;
+                RecommendSettings.getInstance().setLikedSpread(next);
+              },
+            })
+            HintText({
+              text: '开：收藏过的歌在这一批里均匀隔开，不会连着出现三四首。\n'
+                + '关：按打分正常排（亲和 + 收藏标记会让收藏的歌占优，可能挤在一起）。',
+            })
+            ToggleSetting({
+              label: '收藏池随机插入（约 20% 概率）',
+              value: this.likedPool,
+              onPick: (next: boolean) => {
+                this.likedPool = next;
+                RecommendSettings.getInstance().setLikedPool(next);
+              },
+            })
+            HintText({
+              text: '开：每批有 20% 概率从收藏里随机抽一首插进来 —— 不是每批都加。\n'
+                + '关：收藏的歌只按正常召回进候选池。',
+            })
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+          .borderRadius(R_CARD)
+          .backgroundColor(C_CARD)
+
           .width(cardWidthOf(this.windowWidth))
         }
         .width('100%')

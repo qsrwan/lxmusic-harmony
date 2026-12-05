@@ -35,6 +35,7 @@ import { AiCloudView } from '../views/AiCloudView';
 import { ProfileSettingsView } from '../views/ProfileSettingsView';
 import { ExploreIntroView } from '../views/ExploreIntroView';
 import { TagSettingsView } from '../views/TagSettingsView';
+import { TagDimsView } from '../views/TagDimsView';
 import { I_BOOK, I_BOOK_FILL, I_CHEVRON_DOWN, I_CLOSE, I_ECHO, I_ECHO_FILL, I_EXPLORE, I_EXPLORE_FILL,
   I_HOME, I_HOME_FILL, I_IDENTIFY, I_PERSON, I_PERSON_FILL, I_SEARCH, I_SELECT_ALL, IconGlyph } from '../ui/Icons';
 import { MiniBarView } from '../views/MiniBar';
@@ -109,6 +110,8 @@ const PAGE_PROFILE_SETTINGS: string = 'profile_settings';
 const PAGE_EXPLORE_INTRO: string = 'explore_intro';
 /** 智能打标（心动模式的下级页） */
 const PAGE_TAG_SETTINGS: string = 'tag_settings';
+/** 标签维度说明 */
+const PAGE_TAG_DIMS: string = 'tag_dims';
 /** 在线歌单 / 在线榜单详情 */
 const PAGE_ONLINE: string = 'online';
 /** WebDAV 云端音乐设置（服务器地址 / 账号密码 / 曲库管理） */
@@ -1377,6 +1380,10 @@ struct Index {
       this.go(PAGE_TAG_SETTINGS);
       return;
     }
+    if (action === 'tag_dims') {
+      this.go(PAGE_TAG_DIMS);
+      return;
+    }
     if (action === 'webdav') {
       this.go(PAGE_WEBDAV);
       return;
@@ -1783,10 +1790,24 @@ struct Index {
     } else if (name === PAGE_TAG_SETTINGS) {
       HdsNavDestination() {
         WidePane({ fadeTop: HDS_TITLE_BAR_HEIGHT + this.topInset + 10 }) {
-          TagSettingsView({ bottomInset: this.bottomInset, topInset: HDS_TITLE_BAR_HEIGHT + this.topInset })
+          TagSettingsView({
+            bottomInset: this.bottomInset,
+            topInset: HDS_TITLE_BAR_HEIGHT + this.topInset,
+            onNavigate: (action: string) => {
+              this.onSettingAction(action);
+            },
+          })
         }
       }
       .titleBar(this.titleBarOptions('智能打标'))
+
+    } else if (name === PAGE_TAG_DIMS) {
+      HdsNavDestination() {
+        WidePane({ fadeTop: HDS_TITLE_BAR_HEIGHT + this.topInset + 10 }) {
+          TagDimsView({ bottomInset: this.bottomInset, topInset: HDS_TITLE_BAR_HEIGHT + this.topInset })
+        }
+      }
+      .titleBar(this.titleBarOptions('标签维度'))
 } else if (name === PAGE_WEBDAV) {
       HdsNavDestination() {
         WidePane({ fadeTop: HDS_TITLE_BAR_HEIGHT + this.topInset + 10 }) {

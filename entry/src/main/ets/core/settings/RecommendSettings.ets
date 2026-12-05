@@ -54,6 +54,10 @@ export const K_SHUANGE_ENABLED: string = 'recommend_shuange_enabled';
  * （风格 / 场景 / 情绪），再拿这些词去搜歌单和单曲；模型不可用时自动回退
  * 到本地切词。模型是系统自带的 localChatModel，免费、离线、数据不出设备。
  */
+/** 收藏的歌是否均匀打散 */
+export const K_LIKED_SPREAD: string = 'recommend_liked_spread';
+/** 收藏池随机插入 */
+export const K_LIKED_POOL: string = 'recommend_liked_pool';
 export const K_AI_KEYWORDS_ENABLED: string = 'recommend_ai_keywords_enabled';
 /** 关键词来源模式：off / local / device / cloud（界面用这个 key 订阅） */
 export const K_AI_KEYWORD_MODE: string = 'recommend_ai_keyword_mode';
@@ -122,6 +126,22 @@ interface RecommendSettingsData {
   tagMode?: boolean;
   /** 每首歌要几个标签（2~6） */
   tagCount?: number;
+  /** 歌词探测（纯音乐/语种/片段） */
+  lyricProbe?: boolean;
+  /** 收藏的歌在每一批里均匀打散 */
+  likedSpread?: boolean;
+  /** 收藏池：按概率随机抽一首插进队列（不再每批固定加入） */
+  likedPool?: boolean;
+  /** 实验：用歌词判语种（会覆盖模型/歌名判出的语种） */
+  lyricLang?: boolean;
+  /** 平台语种字段（QQ language，免费且准） */
+  platformLang?: boolean;
+  /** 云端打标是否开启思考模式（默认关：贵 5 倍、只多一两个泛标签） */
+  aiThinking?: boolean;
+  /** 库外标签是否交给云端算相似度并入库（默认关） */
+  tagCloudNorm?: boolean;
+  /** 启用的标签维度（逗号分隔，如 "风格,情绪,场景"） */
+  tagDims?: string;
   /** 用户自己写的画像描述（可选，会带进云端关键词提示词） */
   profileDesc?: string;
   importedAt?: number;
@@ -215,6 +235,22 @@ export class RecommendSettings {
   private tagMode: boolean = false;
   /** 每首歌的标签个数 */
   private tagCount: number = 3;
+  /** 歌词探测：默认开（免费，且能纠正模型对纯音乐的误判） */
+  private lyricProbe: boolean = true;
+  /** 喜欢打散：默认开 */
+  private likedSpread: boolean = true;
+  /** 喜欢随机池：默认关（打开后按 20% 概率抽一首） */
+  private likedPool: boolean = false;
+  /** 歌词判语种（实验功能，默认开） */
+  private lyricLang: boolean = true;
+  /** 平台语种字段：默认开 */
+  private platformLang: boolean = true;
+  /** 思考模式：默认关 */
+  private aiThinking: boolean = false;
+  /** 云端标签归一：默认关 */
+  private tagCloudNorm: boolean = false;
+  /** 启用维度：默认只要风格/情绪/场景（打标与匹配都用它） */
+  private tagDims: string = '风格,情绪,场景';
   /** 自定义画像描述：用户手写「我喜欢什么」，为空时只用行为数据 */
   private profileDesc: string = '';
   /** 什么时候建立的（A 的有效期从这一刻算） */
@@ -298,6 +334,14 @@ export class RecommendSettings {
       syncCloudKey: this.syncCloudKey,
       tagMode: this.tagMode,
       tagCount: this.tagCount,
+      lyricProbe: this.lyricProbe,
+      likedSpread: this.likedSpread,
+      likedPool: this.likedPool,
+      lyricLang: this.lyricLang,
+      platformLang: this.platformLang,
+      aiThinking: this.aiThinking,
+      tagCloudNorm: this.tagCloudNorm,
+      tagDims: this.tagDims,
       profileDesc: this.profileDesc,
       importedAt: this.importedAt,
       importedUsed: this.importedUsed,
@@ -392,6 +436,30 @@ export class RecommendSettings {
     if (data.tagCount !== undefined && data.tagCount >= 2) {
       this.tagCount = data.tagCount;
     }
+    if (data.lyricProbe !== undefined) {
+      this.lyricProbe = data.lyricProbe;
+    }
+    if (data.likedSpread !== undefined) {
+      this.likedSpread = data.likedSpread;
+    }
+    if (data.likedPool !== undefined) {
+      this.likedPool = data.likedPool;
+    }
+    if (data.lyricLang !== undefined) {
+      this.lyricLang = data.lyricLang;
+    }
+    if (data.platformLang !== undefined) {
+      this.platformLang = data.platformLang;
+    }
+    if (data.aiThinking !== undefined) {
+      this.aiThinking = data.aiThinking;
+    }
+    if (data.tagCloudNorm !== undefined) {
+      this.tagCloudNorm = data.tagCloudNorm;
+    }
+    if (data.tagDims !== undefined && data.tagDims.length > 0) {
+      this.tagDims = data.tagDims;
+    }
     if (data.profileDesc !== undefined) {
       this.profileDesc = data.profileDesc;
     }
@@ -456,6 +524,12 @@ export class RecommendSettings {
       AppStorage.setOrCreate(K_AI_CLOUD_BASE, this.aiCloudBase);
       AppStorage.setOrCreate(K_AI_CLOUD_KEY, this.aiCloudKey);
       AppStorage.setOrCreate(K_AI_CLOUD_MODEL, this.aiCloudModel);
+      AppStorage.setOrCreate(K_LIKED_SPREAD, this.likedSpread);
+      AppStorage.setOrCreate(K_LIKED_POOL, this.likedPool);
+      AppStorage.setOrCreate('recommend_lyric_lang', this.lyricLang);
+      AppStorage.setOrCreate('recommend_ai_thinking', this.aiThinking);
+      AppStorage.setOrCreate('recommend_tag_cloud_norm', this.tagCloudNorm);
+      AppStorage.setOrCreate('recommend_tag_dims', this.tagDims);
     } catch (e) {
       // AppStorage 在 Ability 生命周期里通常可用；环境不支持时界面自己会用
       // @StorageLink 的默认值，设置仍能改、能落盘。
@@ -907,6 +981,123 @@ export class RecommendSettings {
       return;
     }
     this.profileDesc = next;
+    this.write();
+  }
+
+  /** 歌词探测是否开启 */
+  isLyricProbe(): boolean {
+    return this.lyricProbe;
+  }
+
+  setLyricProbe(value: boolean): void {
+    if (value === this.lyricProbe) {
+      return;
+    }
+    this.lyricProbe = value;
+    this.write();
+  }
+
+  /** 收藏的歌是否在每批里均匀打散 */
+  isLikedSpread(): boolean {
+    return this.likedSpread;
+  }
+
+  setLikedSpread(value: boolean): void {
+    if (value === this.likedSpread) {
+      return;
+    }
+    this.likedSpread = value;
+    AppStorage.setOrCreate(K_LIKED_SPREAD, value);
+    this.write();
+  }
+
+  /** 收藏池是否开启（按概率随机抽一首，而不是每批都加） */
+  isLikedPool(): boolean {
+    return this.likedPool;
+  }
+
+  setLikedPool(value: boolean): void {
+    if (value === this.likedPool) {
+      return;
+    }
+    this.likedPool = value;
+    AppStorage.setOrCreate(K_LIKED_POOL, value);
+    this.write();
+  }
+
+  /** 是否用歌词判语种（实验功能） */
+  isLyricLang(): boolean {
+    return this.lyricLang;
+  }
+
+  setLyricLang(value: boolean): void {
+    if (value === this.lyricLang) {
+      return;
+    }
+    this.lyricLang = value;
+    AppStorage.setOrCreate('recommend_lyric_lang', value);
+    this.write();
+  }
+
+  /** 是否用平台语种字段 */
+  isPlatformLang(): boolean {
+    return this.platformLang;
+  }
+
+  setPlatformLang(value: boolean): void {
+    if (value === this.platformLang) {
+      return;
+    }
+    this.platformLang = value;
+    this.write();
+  }
+
+  /** 云端打标是否开启思考模式 */
+  isAiThinking(): boolean {
+    return this.aiThinking;
+  }
+
+  setAiThinking(value: boolean): void {
+    if (value === this.aiThinking) {
+      return;
+    }
+    this.aiThinking = value;
+    AppStorage.setOrCreate('recommend_ai_thinking', value);
+    this.write();
+  }
+
+  /** 库外标签是否走云端归一 */
+  isTagCloudNorm(): boolean {
+    return this.tagCloudNorm;
+  }
+
+  setTagCloudNorm(value: boolean): void {
+    if (value === this.tagCloudNorm) {
+      return;
+    }
+    this.tagCloudNorm = value;
+    AppStorage.setOrCreate('recommend_tag_cloud_norm', value);
+    this.write();
+  }
+
+  /** 启用的维度列表 */
+  getTagDims(): string[] {
+    return this.tagDims.split(',').filter((d: string) => d.length > 0);
+  }
+
+  /** 某个维度是否启用 */
+  hasTagDim(dim: string): boolean {
+    return this.getTagDims().indexOf(dim) >= 0;
+  }
+
+  /** 设置启用的维度（传数组，内部拼成逗号串） */
+  setTagDims(dims: string[]): void {
+    const next: string = dims.join(',');
+    if (next === this.tagDims) {
+      return;
+    }
+    this.tagDims = next;
+    AppStorage.setOrCreate('recommend_tag_dims', next);
     this.write();
   }
 
