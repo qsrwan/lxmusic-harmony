@@ -22,6 +22,8 @@
 
 import { ApplicationStateChangeCallback, common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { TagSync } from '../tag/TagSync';
+import { TagStore } from '../tag/TagStore';
 import { WebDavClient, describeUrlForMessage } from './WebDavClient';
 import { WebDavConfig, WebDavProbeResult } from './WebDavTypes';
 import { WebDavSettings } from './WebDavSettings';
@@ -296,6 +298,8 @@ export class WebDavConfigSync {
         hilog.info(DOMAIN, TAG, 'skip remote check before upload: %{public}s', describeError(e as Error));
       }
       await this.uploadFile(config, snapshot, hash);
+      // 手动上传也把标签库与别名一起备份（用户点了「上传」就是想要整机搬家）
+      await this.syncTagLibrary();
       // 用户手动上传 = 明确要覆盖网盘：之前「刚恢复过、别自动上传」的标记作废
       settings.clearRestoredPendingSkip();
       const message: string = this.uploadMessage(snapshot, note);
@@ -423,6 +427,13 @@ export class WebDavConfigSync {
         // 把另一台设备的配置覆盖成带 (2) 的重复歌单。这里落一个「跳过下一轮上传」的标记。
         settings.markRestoredPendingSkip();
       }
+      // 配置恢复完，把网盘上的标签库与别名也合并回来（多设备/多用户互补）
+      try {
+        const tagResult = await TagSync.getInstance().download();
+        hilog.info(DOMAIN, TAG, 'restore tag sync: %{public}s', tagResult.message);
+      } catch (e) {
+        hilog.warn(DOMAIN, TAG, 'restore tag sync failed: %{public}s', String(e));
+      }
       this.publishSyncedAt();
       let message: string = `已恢复 ${merged.playlists} 个歌单、${merged.songs} 首歌曲`;
       if (applied > 0) {
@@ -538,6 +549,8 @@ export class WebDavConfigSync {
     }
     if (remote.text === null) {
       await this.uploadFile(config, snapshot, localHash);
+      // 配置传完顺手把标签库与别名也备份上（体量小，多一次 PUT）
+      await this.syncTagLibrary();
       // 网盘上没有文件就没有「覆盖别人的合并副本」这回事，恢复后的跳过标记到这里失效
       settings.clearRestoredPendingSkip();
       this.publishStatus(`已自动上传：${snapshot.playlists} 个歌单、${snapshot.songs} 首歌`
@@ -577,10 +590,31 @@ export class WebDavConfigSync {
       return;
     }
     await this.uploadFile(config, snapshot, localHash);
+    await this.syncTagLibrary();
     this.publishStatus(`已自动上传：${snapshot.playlists} 个歌单、${snapshot.songs} 首歌`
       + `、${snapshot.favorites} 首收藏、${snapshot.history} 条记录`);
     this.publishNotice('');
     hilog.info(DOMAIN, TAG, 'auto upload done from %{public}s', trigger);
+  }
+
+  /**
+   * 自动同步时顺带备份标签库与别名
+   *
+   * 为什么放在配置同步里：用户点「自动同步」就是想「整机搬家」，
+   * 画像（heartProfile）已经在配置里了，标签库和别名不该单独再点一次。
+   *
+   * 失败不打断配置同步：标签库丢了顶多重新打标，配置丢了才是灾难。
+   */
+  private async syncTagLibrary(): Promise<void> {
+    try {
+      if (TagStore.getInstance().size() === 0) {
+        return;
+      }
+      const r = await TagSync.getInstance().upload();
+      hilog.info(DOMAIN, TAG, 'auto tag sync: %{public}s', r.message);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'auto tag sync failed: %{public}s', String(e));
+    }
   }
 
   // ------------------------------------------------------------ 网络
