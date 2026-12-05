@@ -142,6 +142,12 @@ interface RecommendSettingsData {
   tagCloudNorm?: boolean;
   /** 启用的标签维度（逗号分隔，如 "风格,情绪,场景"） */
   tagDims?: string;
+  /** 云端生成的召回关键词（持久化，避免每次重启都重算） */
+  aiWordsText?: string;
+  /** 上面那批词的生成时间 */
+  aiWordsAt?: number;
+  /** 两次打标的最小间隔（秒） */
+  tagIntervalSec?: number;
   /** 用户自己写的画像描述（可选，会带进云端关键词提示词） */
   profileDesc?: string;
   importedAt?: number;
@@ -251,6 +257,11 @@ export class RecommendSettings {
   private tagCloudNorm: boolean = false;
   /** 启用维度：默认只要风格/情绪/场景（打标与匹配都用它） */
   private tagDims: string = '风格,情绪,场景';
+  /** 现算关键词缓存（逗号分隔）与生成时间 */
+  private aiWordsText: string = '';
+  private aiWordsAt: number = 0;
+  /** 打标最短间隔（秒），默认 180 */
+  private tagIntervalSec: number = 180;
   /** 自定义画像描述：用户手写「我喜欢什么」，为空时只用行为数据 */
   private profileDesc: string = '';
   /** 什么时候建立的（A 的有效期从这一刻算） */
@@ -342,6 +353,9 @@ export class RecommendSettings {
       aiThinking: this.aiThinking,
       tagCloudNorm: this.tagCloudNorm,
       tagDims: this.tagDims,
+      aiWordsText: this.aiWordsText,
+      aiWordsAt: this.aiWordsAt,
+      tagIntervalSec: this.tagIntervalSec,
       profileDesc: this.profileDesc,
       importedAt: this.importedAt,
       importedUsed: this.importedUsed,
@@ -460,6 +474,15 @@ export class RecommendSettings {
     if (data.tagDims !== undefined && data.tagDims.length > 0) {
       this.tagDims = data.tagDims;
     }
+    if (data.aiWordsText !== undefined) {
+      this.aiWordsText = data.aiWordsText;
+    }
+    if (data.aiWordsAt !== undefined) {
+      this.aiWordsAt = data.aiWordsAt;
+    }
+    if (data.tagIntervalSec !== undefined && data.tagIntervalSec > 0) {
+      this.tagIntervalSec = data.tagIntervalSec;
+    }
     if (data.profileDesc !== undefined) {
       this.profileDesc = data.profileDesc;
     }
@@ -530,6 +553,7 @@ export class RecommendSettings {
       AppStorage.setOrCreate('recommend_ai_thinking', this.aiThinking);
       AppStorage.setOrCreate('recommend_tag_cloud_norm', this.tagCloudNorm);
       AppStorage.setOrCreate('recommend_tag_dims', this.tagDims);
+      AppStorage.setOrCreate('recommend_tag_interval', this.tagIntervalSec);
     } catch (e) {
       // AppStorage 在 Ability 生命周期里通常可用；环境不支持时界面自己会用
       // @StorageLink 的默认值，设置仍能改、能落盘。
@@ -1098,6 +1122,50 @@ export class RecommendSettings {
     }
     this.tagDims = next;
     AppStorage.setOrCreate('recommend_tag_dims', next);
+    this.write();
+  }
+
+  /** 缓存的现算关键词（空表示没有） */
+  getAiWords(): string[] {
+    if (this.aiWordsText.length === 0) {
+      return [];
+    }
+    return this.aiWordsText.split(',').filter((w: string) => w.length > 0);
+  }
+
+  /** 这批词是什么时候算的 */
+  getAiWordsAt(): number {
+    return this.aiWordsAt;
+  }
+
+  /** 记住一批现算关键词（重启后 TTL 内直接复用，不再请求云端） */
+  setAiWords(words: string[]): void {
+    this.aiWordsText = words.join(',');
+    this.aiWordsAt = Date.now();
+    this.write();
+  }
+
+  /** 导入词变了 / 用户手动清空时，旧缓存作废 */
+  clearAiWords(): void {
+    if (this.aiWordsText.length === 0) {
+      return;
+    }
+    this.aiWordsText = '';
+    this.aiWordsAt = 0;
+    this.write();
+  }
+
+  /** 打标最短间隔（秒） */
+  getTagIntervalSec(): number {
+    return this.tagIntervalSec;
+  }
+
+  setTagIntervalSec(value: number): void {
+    if (value === this.tagIntervalSec) {
+      return;
+    }
+    this.tagIntervalSec = value;
+    AppStorage.setOrCreate('recommend_tag_interval', value);
     this.write();
   }
 

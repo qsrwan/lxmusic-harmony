@@ -584,13 +584,22 @@ export class HeartRadio {
       const words: string[] = parseKeywords(text);
       if (words.length > 0) {
         settings.setImportedKeywordsWithStamp(words);
-        settings.markAutoRefreshDone();
         hilog.info(0x0001, 'HeartRadio',
-          '画像自动重算完成：%{public}d 个词（计数归零；下次自动重算最快 24 小时后）', words.length);
+          '画像自动重算完成：%{public}d 个词（计数归零）', words.length);
+      } else {
+        hilog.warn(0x0001, 'HeartRadio', '画像自动重算：返回内容没解析出词，保留原词');
       }
     } catch (e) {
       hilog.warn(0x0001, 'HeartRadio', '画像自动重算失败，保留原词');
     } finally {
+      /*
+       * 无论成功失败都盖一次「刚算过」的戳。
+       *
+       * 之前只在成功且解析出词时才 markAutoRefreshDone —— 只要模型返回格式不对
+       * （或接口 200 但内容是空的），下次播放又满足阈值，于是一首一首地重试，
+       * 每次都烧一次云端调用。失败也该等一个周期再试。
+       */
+      settings.markAutoRefreshDone();
       this.aiRefreshing = false;
     }
   }
@@ -601,9 +610,23 @@ export class HeartRadio {
     if (mode === 'off') {
       return [];
     }
+    /*
+     * 缓存两级：内存（进程内）→ 持久化（recommend_settings.json）。
+     *
+     * 之前只有内存缓存，重启一次就要重新请求云端生成关键词；
+     * 现在把结果和生成时间一起落盘，6 小时内重启直接复用。
+     */
     if (this.aiWords.length > 0 && Date.now() - this.aiWordsAt < AI_WORDS_TTL_MS) {
-      hilog.info(0x0001, 'HeartRadio', '关键词：复用缓存 %{public}d 个（%{public}s）',
+      hilog.info(0x0001, 'HeartRadio', '关键词：复用内存缓存 %{public}d 个（%{public}s）',
         this.aiWords.length, mode);
+      return this.aiWords;
+    }
+    const persisted: string[] = settings.getAiWords();
+    if (persisted.length > 0 && Date.now() - settings.getAiWordsAt() < AI_WORDS_TTL_MS) {
+      this.aiWords = persisted;
+      this.aiWordsAt = settings.getAiWordsAt();
+      hilog.info(0x0001, 'HeartRadio', '关键词：复用落盘缓存 %{public}d 个（%{public}s，%{public}d 分钟前）',
+        persisted.length, mode, Math.round((Date.now() - this.aiWordsAt) / 60000));
       return this.aiWords;
     }
     /*
@@ -648,6 +671,7 @@ export class HeartRadio {
           settings.bumpImportedUsed();
           this.aiWords = merged;
           this.aiWordsAt = Date.now();
+          settings.setAiWords(merged);
           hilog.info(0x0001, 'HeartRadio',
             '关键词（画像 %{public}d + 现算 %{public}d，导入权重 %{public}d%%）%{public}s',
             keep, merged.length - keep, Math.round(weight * 100), merged.join('、'));
@@ -674,6 +698,7 @@ export class HeartRadio {
       }
       this.aiWords = words;
       this.aiWordsAt = Date.now();
+      settings.setAiWords(words);
       hilog.info(0x0001, 'HeartRadio', '关键词（local）%{public}d 个：%{public}s',
         words.length, words.join('、'));
       return this.aiWords;
@@ -1290,6 +1315,11 @@ export class HeartRadio {
     }
     if (TagService.getInstance().isRunning()) {
       hilog.info(0x0001, 'HeartRadio', '打标跳过：上一轮还在跑');
+      return;
+    }
+    const throttle: string = TagService.getInstance().throttleReason();
+    if (throttle.length > 0) {
+      hilog.info(0x0001, 'HeartRadio', '打标跳过：%{public}s', throttle);
       return;
     }
     const items: SongItem[] = this.poolOrder.slice();
