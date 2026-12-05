@@ -14,7 +14,7 @@ import { SongItem } from '../core/player/PlaySession';
 import { sharedHeartRadio } from '../core/heart/HeartRadio';
 import { RecommendSettings } from '../core/settings/RecommendSettings';
 import { TagService } from '../core/tag/TagService';
-import { TagStore } from '../core/tag/TagStore';
+import { TagAudit, TagStore } from '../core/tag/TagStore';
 import { TagSync } from '../core/tag/TagSync';
 import { C_BG, C_CARD, C_RED, C_TEXT, C_TEXT_WEAK, R_CARD } from '../ui/Theme';
 import { cardWidthOf, K_WINDOW_WIDTH } from '../ui/Layout';
@@ -24,6 +24,9 @@ const TAG_COUNTS: number[] = [2, 3, 4, 5, 6];
 
 @Component
 export struct TagSettingsView {
+  /** 壳层给的跳转回调（标签维度说明页） */
+  onNavigate: (action: string) => void = () => {};
+
   @Prop topInset: number = 0;
   @Prop bottomInset: number = 0;
   @StorageLink(K_WINDOW_WIDTH) windowWidth: number = 0;
@@ -36,6 +39,12 @@ export struct TagSettingsView {
   @State syncStatus: string = '';
   @State storeCount: number = 0;
   @State llmCount: number = 0;
+  /** 实验：歌词判语种 */
+  @StorageLink('recommend_lyric_lang') lyricLang: boolean = true;
+  /** 云端打标是否开思考 */
+  @StorageLink('recommend_ai_thinking') aiThinking: boolean = false;
+  /** 库外标签是否走云端归一 */
+  @StorageLink('recommend_tag_cloud_norm') cloudNorm: boolean = false;
 
   aboutToAppear(): void {
     const rs: RecommendSettings = RecommendSettings.getInstance();
@@ -79,10 +88,27 @@ export struct TagSettingsView {
     this.busy = true;
     this.status = `打标中…（池子 ${items.length} 首）`;
     const startedAt: number = Date.now();
-    void TagService.getInstance().run(items, () => {
+    void TagService.getInstance().run(items, null, () => {
       this.busy = false;
       this.refreshCounts();
       this.status = `完成：${TagService.getInstance().status()}（总 ${Date.now() - startedAt}ms）`;
+    });
+  }
+
+  /** 合并：本地 ∪ 网盘（同 key 取较新），合完回写网盘 */
+  private mergeTagLib(): void {
+    if (this.syncBusy) {
+      return;
+    }
+    this.syncBusy = true;
+    this.syncStatus = '合并中…';
+    void TagSync.getInstance().mergeWithCloud().then((r) => {
+      this.syncBusy = false;
+      this.syncStatus = r.message;
+      this.refreshCounts();
+    }).catch((e: Object) => {
+      this.syncBusy = false;
+      this.syncStatus = '合并失败：' + String(e);
     });
   }
 
@@ -157,6 +183,84 @@ export struct TagSettingsView {
             Blank()
           }
           .width('100%')
+
+          // ---- 实验功能：歌词判语种 ----
+          Row({ space: 8 }) {
+            Toggle({ type: ToggleType.Switch, isOn: this.lyricLang })
+              .selectedColor(C_RED)
+              .onChange((on: boolean) => {
+                this.lyricLang = on;
+                RecommendSettings.getInstance().setLyricLang(on);
+                this.status = on
+                  ? '已开启：用歌词判语种（下次打标生效）'
+                  : '已关闭：语种仍按歌名/模型判断';
+              })
+            Column({ space: 2 }) {
+              Text('歌词判语种（实验）')
+                .fontSize(14)
+                .fontColor(C_TEXT)
+                .width('100%')
+                .textAlign(TextAlign.Start)
+              Text(this.lyricLang ? '开：粤语/日语/韩语按歌词用字判，比看歌名准' : '关：不改语种标签')
+                .fontSize(11.5)
+                .fontColor(C_TEXT_WEAK)
+                .width('100%')
+                .textAlign(TextAlign.Start)
+            }
+            .layoutWeight(1)
+          }
+          .width('100%')
+          HintText({
+            text: '为什么算实验：判据是「歌词里有没有某些用字」——'
+              + '粤语看「嘅/咗/唔/啲」、日语看假名、韩语看韩文、纯拉丁算欧美。\n'
+              + '歌名里全是汉字时（如《純愛エンドレス》《불꽃》），只有歌词能分出语种；'
+              + '但纯音乐、无人声说唱、歌词没上传的歌会判不出来，所以默认开、可关。\n'
+              + '关掉后：语种仍由歌名文字与模型判断，纯音乐/片段这些客观标签不受影响。',
+          })
+
+          // ---- 标签维度入口 ----
+          Button('标签维度说明与选择 ›')
+            .width('100%')
+            .height(40)
+            .fontSize(13)
+            .fontColor(C_TEXT)
+            .backgroundColor(C_BG)
+            .borderRadius(10)
+            .onClick(() => {
+              this.onNavigate('tag_dims');
+            })
+
+          // ---- 云端思考模式（默认关）----
+          Row({ space: 8 }) {
+            Toggle({ type: ToggleType.Switch, isOn: this.aiThinking })
+              .selectedColor(C_RED)
+              .onChange((on: boolean) => {
+                this.aiThinking = on;
+                RecommendSettings.getInstance().setAiThinking(on);
+                this.status = on
+                  ? '已开启思考：标签更细，但费用约 5 倍、耗时约 6 倍'
+                  : '已关闭思考：打标快且便宜（推荐）';
+              })
+            Column({ space: 2 }) {
+              Text('云端思考模式')
+                .fontSize(14)
+                .fontColor(C_TEXT)
+                .width('100%')
+                .textAlign(TextAlign.Start)
+              Text(this.aiThinking ? '开：多 1~2 个泛标签，费用约 5 倍' : '关：直接出标签（默认）')
+                .fontSize(11.5)
+                .fontColor(C_TEXT_WEAK)
+                .width('100%')
+                .textAlign(TextAlign.Start)
+            }
+            .layoutWeight(1)
+          }
+          .width('100%')
+          HintText({
+            text: '实测同一批 20 首：关思考 1045ms / 输出 307 tokens；开思考 6705ms / 1638 tokens。\n'
+              + '标签内容只有 3/20 完全一致，差异几乎都是「多给一两个泛标签」（流行/热血/思念），'
+              + '信息量提升有限。所以默认关；想要更细的标签再打开。',
+          })
 
           HintText({
             text: '本地先按词表标版本/语种/时长（免费、准），伴奏类直接过滤；'
@@ -236,6 +340,16 @@ export struct TagSettingsView {
               .onClick(() => {
                 this.syncTagLib(true);
               })
+            Button(this.syncBusy ? '合并中…' : '合并网盘标签')
+              .height(38)
+              .fontSize(13)
+              .fontColor(C_TEXT)
+              .backgroundColor(C_BG)
+              .borderRadius(10)
+              .enabled(!this.syncBusy)
+              .onClick(() => {
+                this.mergeTagLib();
+              })
             Button('从网盘恢复')
               .height(38)
               .fontSize(13)
@@ -261,6 +375,41 @@ export struct TagSettingsView {
         .padding({ left: 16, right: 16, top: 14, bottom: 14 })
         .borderRadius(R_CARD)
         .backgroundColor(C_CARD)
+
+          // ---- 云端归一（库外标签映射，默认关）----
+          Row({ space: 8 }) {
+            Toggle({ type: ToggleType.Switch, isOn: this.cloudNorm })
+              .selectedColor(C_RED)
+              .onChange((on: boolean) => {
+                this.cloudNorm = on;
+                RecommendSettings.getInstance().setTagCloudNorm(on);
+                this.status = on
+                  ? '已开启：库外标签会问云端映射并入库（下次直接命中）'
+                  : '已关闭：库外标签原样保留';
+              })
+            Column({ space: 2 }) {
+              Text('库外标签云端归一')
+                .fontSize(14)
+                .fontColor(C_TEXT)
+                .width('100%')
+                .textAlign(TextAlign.Start)
+              Text(this.cloudNorm ? '开：模型吐出「华语流行」这类词会映射成标准标签' : '关：原样保留，不额外花钱')
+                .fontSize(11.5)
+                .fontColor(C_TEXT_WEAK)
+                .width('100%')
+                .textAlign(TextAlign.Start)
+            }
+            .layoutWeight(1)
+          }
+          .width('100%')
+          HintText({
+            text: '标签库是固定枚举（风格 16 / 情绪 11 / 场景 10 / 语种 8 / 版本 6 …）。'
+              + '模型返回的词不在库里时：先查人工别名表（如「华语流行→流行」「国风→古风」），'
+              + '仍查不到的，开启本项后批量问一次云端「映射到最接近的标准词」，'
+              + '结果存进 tag_alias.json，之后直接命中、不再花钱。\n'
+              + '建议：先点「校验标签库」看库外词数量 —— 个位数就别开（人工补别名即可），'
+              + '超过 20 个再开一次，映射完可以关掉。',
+          })
 
         Column().height(this.bottomInset + 20).width('100%')
       }

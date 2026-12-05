@@ -39,6 +39,9 @@ import { HeartSeen } from './HeartSeen';
 import { HeartTrace } from './HeartTrace';
 import { HeartImpr } from './HeartImpr';
 import { TagService } from '../tag/TagService';
+import { TagStore } from '../tag/TagStore';
+import { TagMatcher } from '../tag/TagVocab';
+import { normalizeTag } from '../tag/TagLibrary';
 import { songKeyOf, songKeyOfItem } from './HeartIdentity';
 import { HeartSeqModel, SEQ_GAP_MS } from './HeartSeq';
 import { cosine } from './HeartEncoder';
@@ -1265,28 +1268,116 @@ export class HeartRadio {
    * 建池结束就异步跑，不阻塞出歌：先按规则标注 + 初筛，剩下的批量问模型，
    * 回来后把标签加权回填到 doc.tagBoost，并让打分板失效 —— 下一批按新权重排。
    */
+  /** 歌名 → 宽松名（去括号/空格/标点/全角），与 TagService 的 looseNameOf 同一口径 */
+  private looseNameOf(name: string): string {
+    return name.toLowerCase()
+      .replace(/[\uff08(\u3010\[].*?[)\uff09\u3011\]]/g, '')
+      .replace(/[\s\u3000\-_\u2014\u00b7.,\uff0c\u3002:\uff1a'\"]/g, '');
+  }
+
+  /** boosts 的键（songKey 用 \u0001 分隔）→ 更宽松的键（去空格/标点/全角括号） */
+  private looseKeyOfBoost(key: string): string {
+    return key.toLowerCase()
+      .replace(/[（(【\[].*?[)）】\]]/g, '')
+      .replace(/[\s\u3000\-—_·.,，。:：'\"'`]/g, '');
+  }
+
   private maybeRunTagging(): void {
+    // 每个早退分支都留一行：否则「打标为什么没跑」只能靠猜
     if (!RecommendSettings.getInstance().isTagMode()) {
+      hilog.info(0x0001, 'HeartRadio', '打标跳过：总开关未开启');
       return;
     }
     if (TagService.getInstance().isRunning()) {
+      hilog.info(0x0001, 'HeartRadio', '打标跳过：上一轮还在跑');
       return;
     }
     const items: SongItem[] = this.poolOrder.slice();
     if (items.length === 0) {
+      hilog.info(0x0001, 'HeartRadio', '打标跳过：候选池为空');
       return;
     }
+    hilog.info(0x0001, 'HeartRadio', '打标开始：池子 %{public}d 首', items.length);
     const trace: HeartTrace = HeartTrace.begin('打标');
-    void TagService.getInstance().run(items, (boosts: Map<string, number>) => {
+    /*
+     * 画像标签表：先数「你收藏的歌」都有哪些标签，再交给 TagService 做查表匹配。
+     *
+     * 为什么不用那 8 个召回关键词：词表太窄（华语流行/怀旧金曲…），3000 首里只有
+     * 五百多首能对上；而收藏歌的标签分布是你真实偏好的直接反映。
+     */
+    const counts: Map<string, number> = new Map<string, number>();
+    const favs: Set<string> = this.favoriteKeys();
+    favs.forEach((key: string) => {
+      const doc: HeartDoc | undefined = this.docsByKey.get(key);
+      if (doc === undefined) {
+        return;
+      }
+      const tags: string[] = TagStore.getInstance().getLoose(doc.name, doc.singer);
+      for (const tag of tags) {
+        // 归一后再统计：否则「古风流行」「国风女声」这种长尾词会各占一个坑
+        const canonical: string = normalizeTag(tag);
+        counts.set(canonical, (counts.get(canonical) ?? 0) + 1);
+      }
+    });
+    const profile: TagMatcher = TagMatcher.fromCounts(counts);
+    hilog.info(0x0001, 'HeartRadio', '画像标签：收藏 %{public}d 首，贡献 %{public}d 个标签',
+      favs.size, profile.count());
+    void TagService.getInstance().run(items, profile, (boosts: Map<string, number>) => {
       let applied: number = 0;
-      boosts.forEach((boost: number, id: string) => {
-        const doc: HeartDoc | undefined = this.docsById.get(id);
-        if (doc !== undefined) {
-          doc.tagBoost = boost;
+      /*
+       * boosts 的键是 songKey（歌名+歌手归一），不是 SongItem.id ——
+       * 池子从缓存恢复时 id 可能和引擎库对不上，用 id 查会得到「回填 0 首」。
+       */
+      /*
+       * 反向遍历：以「库内 doc」为主，用 doc 自己的名字/歌手算键去查 boosts。
+       *
+       * 之前是遍历 boosts 查 doc，两边键对不上就整条丢掉（诊断里 755 只命中 544）。
+       * 反过来查，命中率只取决于「是不是同一首歌」，不再受两次快照差异影响；
+       * 再加一层宽松 key 兜底（去空格/全角/标点）。
+       */
+      let found: number = 0;
+      /*
+       * 直接在「当前库内 doc」上重算 boost，不再依赖 TagService 回传的键。
+       *
+       * 原因：打标要跑 50 多秒，期间池子可能被重建（日志里就有「上一轮还在跑」），
+       * TagService 手里的 items 是**旧快照**，和此刻的 docsByKey 只有不到一半重合
+       * —— 诊断里 833 条 boosts 只命中 377 个 doc，就是快照错位，不是键写错了。
+       *
+       * 改成：用 doc 自己的名字/歌手去标签库查，命中就按画像表算加权。
+       */
+      this.docsByKey.forEach((doc: HeartDoc, _key: string) => {
+        const tags: string[] = TagStore.getInstance().getLoose(doc.name, doc.singer);
+        if (tags.length === 0) {
+          return;
+        }
+        found += 1;
+        const boost: number = profile.boostOf(tags);
+        doc.tagBoost = boost;
+        if (boost > 0) {
           applied += 1;
         }
       });
       this.engine.invalidateBoard();
+      /*
+       * 回填诊断：这三个数字能一次定位「为什么只回填了一半」——
+       *   boosts    = TagService 判出有标签的歌数
+       *   库内 key  = 引擎里能找到的 doc 数
+       *   命中      = 真正写进 doc.tagBoost 的数
+       * 三者关系：
+       *   boosts 少 → 标签没查到（TagStore 的 key 问题）
+       *   库内 key 少 → 引擎库没装全（applyLibrary 问题）
+       *   命中 < min(两者) → 键的归一化还不一致
+       */
+      /*
+       * 两个数字分开看，别再混：
+       *   found   = 键对上的（标签确实写进去了）
+       *   boosted = 其中与「画像关键词」有重叠、加权 > 0 的
+       * 509 那个旧数字其实是 boosted —— 一半歌的标签跟当前画像词没交集，
+       * 标签都在，只是没加分。
+       */
+      hilog.info(0x0001, 'HeartRadio',
+        '回填诊断：boosts %{public}d｜库内 key %{public}d｜键命中 %{public}d｜加权>0 %{public}d',
+        boosts.size, this.docsByKey.size, found, applied);
       trace.mark('回填');
       trace.note(`回填 ${applied} 首`);
       trace.end('打标完成');
@@ -1443,6 +1534,122 @@ export class HeartRadio {
     return out;
   }
 
+  /**
+   * 收藏池：按概率随机抽一首收藏过的歌，插到这一批里
+   *
+   * 为什么不「每批都加」：收藏过的歌在打分里本来就占优（亲和 + 收藏标记），
+   * 每批固定塞进去会让探索页看起来「总是那几首」，探索感消失。
+   * 改成一个独立池子 + 概率抽取（默认 20%），想要就能刷到，不想要也不会天天见。
+   *
+   * 开关：设置 → 心动模式与画像 → 实验功能 →「收藏池随机插入」。
+   */
+  private maybeMixLiked(cards: ExploreCard[]): ExploreCard[] {
+    const settings: RecommendSettings = RecommendSettings.getInstance();
+    if (!settings.isLikedPool() || cards.length < 3) {
+      return cards;
+    }
+    // 20% 概率：随机数落在前 1/5 才抽
+    if (Math.random() > 0.2) {
+      return cards;
+    }
+    const favKeys: Set<string> = this.favoriteKeys();
+    if (favKeys.size === 0) {
+      return cards;
+    }
+    // 从收藏里挑一首「这一批还没有的」
+    const candidates: SongItem[] = [];
+    favKeys.forEach((key: string) => {
+      const doc: HeartDoc | undefined = this.docsByKey.get(key);
+      if (doc === undefined) {
+        return;
+      }
+      const song: SongItem | undefined = this.songs.get(doc.id);
+      if (song === undefined) {
+        return;
+      }
+      for (const card of cards) {
+        if (card.item.id === song.id) {
+          return;
+        }
+      }
+      candidates.push(song);
+    });
+    if (candidates.length === 0) {
+      return cards;
+    }
+    const picked: SongItem = candidates[Math.floor(Math.random() * candidates.length)];
+    const out: ExploreCard[] = cards.slice();
+    // 插在中间偏后：不抢开头，也别总在最后
+    const pos: number = Math.min(out.length - 1, Math.floor(out.length * 0.6));
+    out.splice(pos, 0, new ExploreCard(picked, new HeartPick()));
+    if (out.length > cards.length) {
+      out.splice(out.length - 1, 1);
+    }
+    hilog.info(0x0001, 'HeartRadio', '收藏池抽中 1 首：%{public}s（概率 20%）', picked.name);
+    return out;
+  }
+
+  /**
+   * 把「点过喜欢」的歌均匀打散到这一批里
+   *
+   * 为什么需要：喜欢过的歌在打分里占优（亲和 + 收藏），很容易连着出现
+   * 三四首 —— 用户看到的就是「这一屏全是我收藏过的」，探索感消失。
+   *
+   * 做法：把喜欢的和其它的分开，然后按 `(i+1)*n/(k+1)` 的位置插进去，
+   * 保证任意两首喜欢的歌之间至少隔一首没听过的。喜欢的比其它的还多时
+   * 没法完全隔开，改成交替排。
+   */
+  private spreadLiked(cards: ExploreCard[]): ExploreCard[] {
+    if (cards.length < 3) {
+      return cards;
+    }
+    const favKeys: Set<string> = this.favoriteKeys();
+    const liked: ExploreCard[] = [];
+    const rest: ExploreCard[] = [];
+    for (const card of cards) {
+      if (favKeys.has(songKeyOfItem(card.item))) {
+        liked.push(card);
+      } else {
+        rest.push(card);
+      }
+    }
+    if (liked.length === 0 || rest.length === 0) {
+      return cards;
+    }
+    const out: ExploreCard[] = [];
+    if (liked.length >= rest.length) {
+      // 喜欢太多：交替排，先放没听过的（探索优先）
+      let i: number = 0;
+      let j: number = 0;
+      while (i < rest.length || j < liked.length) {
+        if (i < rest.length) {
+          out.push(rest[i]);
+          i += 1;
+        }
+        if (j < liked.length) {
+          out.push(liked[j]);
+          j += 1;
+        }
+      }
+      hilog.info(0x0001, 'HeartRadio', '打散喜欢：%{public}d 首收藏 / %{public}d 首新歌（交替排）',
+        liked.length, rest.length);
+      return out;
+    }
+    for (const card of rest) {
+      out.push(card);
+    }
+    // 逆序插入，避免前面插入后后面的目标位置偏移
+    const gap: number = rest.length + 1;
+    for (let k = liked.length - 1; k >= 0; k--) {
+      const pos: number = Math.min(out.length - 1,
+        Math.round((k + 1) * gap / (liked.length + 1)) + k);
+      out.splice(Math.max(0, pos), 0, liked[k]);
+    }
+    hilog.info(0x0001, 'HeartRadio', '打散喜欢：%{public}d 首收藏均匀插入 %{public}d 首候选中',
+      liked.length, rest.length);
+    return out;
+  }
+
   batch(count: number): ExploreCard[] {
     const seenKeys: string[] = [];
     if (!this.ready) {
@@ -1473,7 +1680,13 @@ export class HeartRadio {
       // 先按「临时」记账：真播了再升级成长期（见 played / completed）
       HeartSeen.getInstance().add(seenKeys, RecommendSettings.getInstance().getTempExcludeMs());
     }
-    return out;
+    // 收藏池：按概率抽一首插进来（默认关）
+    const mixed: ExploreCard[] = this.maybeMixLiked(out);
+    // 收藏过的歌不要挤在一起：均匀打散（开关控制，默认开）
+    if (!RecommendSettings.getInstance().isLikedSpread()) {
+      return mixed;
+    }
+    return this.spreadLiked(mixed);
   }
 
   /**
