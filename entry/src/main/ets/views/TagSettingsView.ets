@@ -14,6 +14,7 @@ import { SongItem } from '../core/player/PlaySession';
 import { sharedHeartRadio } from '../core/heart/HeartRadio';
 import { RecommendSettings } from '../core/settings/RecommendSettings';
 import { TagService } from '../core/tag/TagService';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { TagAudit, TagStore } from '../core/tag/TagStore';
 import { TagSync } from '../core/tag/TagSync';
 import { C_BG, C_CARD, C_RED, C_TEXT, C_TEXT_WEAK, R_CARD } from '../ui/Theme';
@@ -77,6 +78,27 @@ export struct TagSettingsView {
   private refreshCounts(): void {
     this.storeCount = this.tagStoreSize();
     this.llmCount = this.tagLlmCount();
+  }
+
+  /**
+   * 校验标签库：统计库内 / 别名可修 / 库外，并把能按别名修的**就地改写**
+   *
+   * 为什么需要：模型/历史数据里会混进「古风流行」「国风女声」这类组合词，
+   * 它们会让画像表里同一个意思占多个坑。校验一次能看清覆盖率，顺手把能修的修掉。
+   */
+  private auditTags(): void {
+    const audit: TagAudit = TagStore.getInstance().audit();
+    const fixed: number = TagStore.getInstance().normalizeAll();
+    this.refreshCounts();
+    const coverage: string = audit.words > 0
+      ? (audit.known * 100 / audit.words).toFixed(2) + '%'
+      : '—';
+    this.status = `校验完成：${audit.songs} 首 / ${audit.words} 个标签`
+      + `｜库内 ${audit.known}（${coverage}）`
+      + `｜别名可修 ${audit.fixable}（已修 ${fixed} 首）`
+      + `｜库外 ${audit.unknown}`
+      + (audit.top.length > 0 ? `\n库外 Top：${audit.top.join('、')}` : '');
+    hilog.info(0x0001, 'TagSettings', '校验完成：%{public}s', this.status);
   }
 
   private runTaggingNow(): void {
@@ -332,6 +354,15 @@ export struct TagSettingsView {
               .enabled(!this.busy)
               .onClick(() => {
                 this.runTaggingNow();
+              })
+            Button('校验标签库')
+              .height(38)
+              .fontSize(13)
+              .fontColor(C_TEXT)
+              .backgroundColor(C_BG)
+              .borderRadius(10)
+              .onClick(() => {
+                this.auditTags();
               })
             Button('清空标签缓存')
               .height(38)
