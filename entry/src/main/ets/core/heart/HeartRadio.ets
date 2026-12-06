@@ -580,7 +580,7 @@ export class HeartRadio {
     this.aiRefreshing = true;
     try {
       const prompt: string = buildKeywordPrompt(this.topArtists(6), this.topGenres(5), this.topTitles(10),
-        RecommendSettings.getInstance().getProfileDesc());
+        RecommendSettings.getInstance().getProfileDesc(), this.recentTagSummary(100));
       hilog.info(0x0001, 'HeartRadio', '画像自动重算：已听 %{public}d 首，请求云端…',
         settings.getImportedPlays());
       const text: string = await cloudChat(config, prompt, '画像重算',
@@ -712,7 +712,7 @@ export class HeartRadio {
       return [];
     }
     const titles: string[] = this.topTitles(8);
-    const prompt: string = buildKeywordPrompt(artists, genres, titles);
+    const prompt: string = buildKeywordPrompt(artists, genres, titles, '', this.recentTagSummary(100));
     const startedAt: number = Date.now();
     let words: string[] = [];
     if (mode === 'cloud') {
@@ -800,7 +800,105 @@ export class HeartRadio {
       }
       counter.set(key, (counter.get(key) ?? 0) + 1);
     }
+    if (counter.size === 0) {
+      /*
+       * 画像里的 doc 常常没有 genre（本地/历史里的歌没有流派字段），
+       * 于是提示词里一直是「风格标签：（暂无）」。这里用打好的标签补上风格词 ——
+       * 数据现成，成本为零。
+       */
+      const store: TagStore = TagStore.getInstance();
+      for (const doc of this.interestDocs) {
+        const tags: string[] = store.getLoose(doc.name, doc.singer);
+        for (const tag of tags) {
+          if (tag.startsWith('风格:')) {
+            const word: string = tag.substring(3);
+            counter.set(word, (counter.get(word) ?? 0) + 1);
+          }
+        }
+      }
+    }
     return HeartRadio.topKeys(counter, count);
+  }
+
+  /**
+   * 用**现有画像**重算一次关键词（不导入歌单）
+   *
+   * 场景：外部歌单没拉到歌、或者用户就是想按当前口味重新生成一批召回词。
+   * 与 ensureAiKeywords 的区别：那条会复用缓存 / 尊重导入词；这条是「强制现在算」。
+   */
+  async refreshProfileKeywords(): Promise<string[]> {
+    const settings: RecommendSettings = RecommendSettings.getInstance();
+    const config: CloudKeywordConfig = new CloudKeywordConfig();
+    config.baseUrl = settings.getAiCloudBase();
+    config.apiKey = settings.getAiCloudKey();
+    config.model = settings.getAiCloudModel();
+    if (config.apiKey.trim().length === 0) {
+      hilog.warn(0x0001, 'HeartRadio', '重算画像：没配云端 key');
+      return [];
+    }
+    if (this.interestDocs.length === 0) {
+      this.collectInterest();
+    }
+    const prompt: string = buildKeywordPrompt(this.topArtists(6), this.topGenres(5), this.topTitles(10),
+      settings.getProfileDesc(), this.recentTagSummary(100));
+    hilog.info(0x0001, 'HeartRadio', '重算画像：prompt %{public}d 字（艺人 %{public}d / 风格 %{public}d）',
+      prompt.length, this.topArtists(6).length, this.topGenres(5).length);
+    try {
+      const text: string = await cloudChat(config, prompt, '画像重算', '手动：用现有数据重算');
+      const words: string[] = parseKeywords(text);
+      if (words.length > 0) {
+        settings.setImportedKeywordsWithStamp(words);
+        settings.markAutoRefreshDone();
+        // 缓存也刷新，下一次建池直接用这批
+        this.aiWords = words;
+        this.aiWordsAt = Date.now();
+        settings.setAiWords(words);
+        hilog.info(0x0001, 'HeartRadio', '重算画像完成：%{public}d 个词', words.length);
+      }
+      return words;
+    } catch (e) {
+      hilog.warn(0x0001, 'HeartRadio', '重算画像失败：%{public}s', String(e));
+      return [];
+    }
+  }
+
+  /**
+   * 最近 N 首听歌的**标签统计**（给关键词提示词用）
+   *
+   * 为什么不用歌名：模型看到「三千相思」「探世书」只能瞎猜，而标签是我们已经打好的
+   * 风格/情绪/场景，直接给「古风×12、伤感×9」准得多。
+   *
+   * 数据来源：ListenLog 的最近 N 首 → TagStore 宽松查表 → 按裸词计数。
+   * 一个标签都没有时返回空数组，调用方回退到歌名（老行为）。
+   */
+  private recentTagSummary(limit: number): string[] {
+    const songs: ListenSong[] = ListenLog.getInstance().recentSongs(limit);
+    const counter: Map<string, number> = new Map<string, number>();
+    const store: TagStore = TagStore.getInstance();
+    for (const song of songs) {
+      const tags: string[] = store.getLoose(song.name, song.singer);
+      for (const tag of tags) {
+        const cut: number = tag.indexOf(':');
+        const dim: string = cut > 0 ? tag.substring(0, cut) : '';
+        const word: string = cut > 0 ? tag.substring(cut + 1) : tag;
+        // 只要「品味相关」的维度，语种/版本/时长对生成关键词没帮助
+        if (dim !== '风格' && dim !== '情绪' && dim !== '场景' && dim !== '主题') {
+          continue;
+        }
+        counter.set(word, (counter.get(word) ?? 0) + 1);
+      }
+    }
+    if (counter.size === 0) {
+      return [];
+    }
+    const words: string[] = HeartRadio.topKeys(counter, 10);
+    const out: string[] = [];
+    for (const word of words) {
+      out.push(`${word}×${counter.get(word) ?? 0}`);
+    }
+    hilog.info(0x0001, 'HeartRadio', '近期听歌标签：样本 %{public}d 首，产出 %{public}d 个词',
+      songs.length, out.length);
+    return out;
   }
 
   /** 画像里的歌名样本（给模型看「他最近在听什么」，不要求它照抄） */
@@ -934,6 +1032,19 @@ export class HeartRadio {
    * **画像不动**（口味向量、亲和、黑名单都在 HeartStore 里），所以重建之后
    * 排序依据还是你原来的口味。
    */
+  /**
+   * 丢掉关键词缓存（内存 + 落盘）
+   *
+   * 重新加载候选池时用：让下一轮 ensureAiKeywords 真的去问云端，
+   * 而不是继续用 6 小时内那份旧词。
+   */
+  dropKeywordCache(): void {
+    this.aiWords = [];
+    this.aiWordsAt = 0;
+    RecommendSettings.getInstance().clearAiWords();
+    hilog.info(0x0001, 'HeartRadio', '关键词缓存已丢弃（下次建池会重新请求）');
+  }
+
   unloadPool(): void {
     this.engine.clearLibrary();
     this.songs = new Map<string, SongItem>();
@@ -943,9 +1054,19 @@ export class HeartRadio {
     this.shownIds = new Set<string>();
     this.ready = false;
     this.poolSize = 0;
-    // AI 词跟着画像走，但候选池换了就该重新问一次模型
-    this.aiWords = [];
-    this.aiWordsAt = 0;
+    /*
+     * AI 词跟着画像走，但候选池换了就该重新问一次模型。
+     *
+     * 注意：以前只清了内存缓存，**落盘那份没清** —— 于是下一次 ensureAiKeywords
+     * 又从 recommend_settings.json 里读回旧词（6 小时内有效），等于白清。
+     * 现在按设置一起丢：用户在候选池页点「重新加载」这种深层操作，就是要换一批词。
+     */
+    if (RecommendSettings.getInstance().isKwRefreshOnReload()) {
+      this.dropKeywordCache();
+    } else {
+      this.aiWords = [];
+      this.aiWordsAt = 0;
+    }
     this.poolTags = [];
     HeartCache.getInstance().clear();
     hilog.info(0x0001, 'HeartRadio', '候选池已卸载');

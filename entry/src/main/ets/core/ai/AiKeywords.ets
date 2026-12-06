@@ -160,7 +160,7 @@ export function aiKeywordsService(): AiKeywordsService {
  *   - 给 8 个词的上限：召回预算有限，词越多每个词分到的页数越少
  */
 export function buildKeywordPrompt(artists: string[], genres: string[], titles: string[],
-  desc: string = ''): string {
+  desc: string = '', recentTags: string[] = []): string {
   const artistText: string = artists.length > 0 ? artists.join('、') : '（暂无）';
   const genreText: string = genres.length > 0 ? genres.join('、') : '（暂无）';
   const titleText: string = titles.length > 0 ? titles.join('、') : '（暂无）';
@@ -168,7 +168,19 @@ export function buildKeywordPrompt(artists: string[], genres: string[], titles: 
   prompt += '你是一个音乐推荐助手。下面是一个用户最近常听的音乐信息：\n';
   prompt += '常听艺人：' + artistText + '\n';
   prompt += '风格标签：' + genreText + '\n';
-  prompt += '最近在听的歌：' + titleText + '\n';
+  /*
+   * 近期听歌的**标签统计**优先于歌名。
+   *
+   * 歌名对模型没多少信息量（「三千相思」「探世书」这种它只能瞎猜），而标签是
+   * 我们已经打好的「风格/情绪/场景」，直接告诉它「古风×12、伤感×9」比列十首歌名准得多。
+   * 标签一个都没有（没开智能打标 / 新装的库）才回退到歌名 —— 也就是老行为。
+   */
+  if (recentTags.length > 0) {
+    prompt += '近期听歌标签（最近 100 首统计）：' + recentTags.join('、') + '\n';
+    prompt += '最近的歌名（仅作补充，不要在关键词里出现歌名）：' + titleText + '\n';
+  } else {
+    prompt += '最近在听的歌：' + titleText + '\n';
+  }
   // 用户自己写的「我喜欢什么」：比行为数据更直接，有就带上
   if (desc.length > 0) {
     prompt += '用户的自述（自定义画像描述）：' + desc + '\n';

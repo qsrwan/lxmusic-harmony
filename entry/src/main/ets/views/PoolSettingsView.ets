@@ -35,6 +35,8 @@ export struct PoolSettingsView {
   /** 手动输入框的文字（与滑块双向同步） */
   @State likedDropText: string = '100';
   @StorageLink('recommend_collected_channel') collectedChannel: boolean = false;
+  /** 重新加载时是否重算关键词 */
+  @StorageLink('recommend_kw_refresh_reload') kwRefreshOnReload: boolean = true;
 
   @State busy: boolean = false;
   @State message: string = '';
@@ -347,6 +349,22 @@ export struct PoolSettingsView {
           }
           HintText({
             text: '「卸载」只清候选歌单，不动口味画像；「重新加载」重新从榜单 / 歌单 / 账号推荐召回一批。',
+          })
+          Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
+          ToggleSetting({
+            label: '重新加载时重算召回关键词',
+            value: this.kwRefreshOnReload,
+            onPick: (next: boolean) => {
+              this.kwRefreshOnReload = next;
+              RecommendSettings.getInstance().setKwRefreshOnReload(next);
+            },
+          })
+          HintText({
+            text: '开（默认）：点「重新加载」会丢掉关键词缓存，下一轮按当前画像重新问一次云端 ——'
+              + '毕竟这是藏在候选池里的深层操作，点了就是想换一批。约 500 tokens / 次。\n'
+              + '关：沿用 6 小时内的关键词缓存（和「换新」一样的行为，更省）。\n\n'
+              + '注意：「换新」不会清关键词缓存（只有缓存过期才重算）；想立刻换词用这里或'
+              + '「画像 » 建立 / 调整画像 » 不导入，用现有画像重算」。',
           })
         }
         .width(cardWidthOf(this.windowWidth))
