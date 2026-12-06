@@ -36,6 +36,7 @@ import { extractTags, localKeywords } from '../ai/KeywordSource';
 import { cloudChat, CloudKeywordConfig } from '../ai/CloudKeywords';
 import { HeartCache } from './HeartCache';
 import { HeartSeen } from './HeartSeen';
+import { HeartShown } from './HeartShown';
 import { HeartTrace } from './HeartTrace';
 import { HeartImpr } from './HeartImpr';
 import { TagService } from '../tag/TagService';
@@ -376,8 +377,43 @@ export class HeartRadio {
     if (cached.length === 0) {
       return 0;
     }
-    await this.applyLibrary(cached, fresh.size > 0 ? fresh : undefined, collected, origins);
-    return cached.length;
+    /*
+     * 缓存池也要过「排除表」。
+     *
+     * 以前排除只在【新建池】时做（HeartPool.build 收 exclude），走缓存恢复直接
+     * applyLibrary 整个池子 —— 于是刚推过/刚听过的歌会从缓存里回来，
+     * 用户看到的就是「挑了没听、听过冷却没起作用」。
+     * 已喜欢的仍然放行（喜欢是明确的强正反馈）。
+     */
+    const cachedExclude: Set<string> = new Set<string>();
+    for (const key of HeartSeen.getInstance().exportRecent(EXCLUDE_LIMIT)) {
+      cachedExclude.add(key);
+    }
+    for (const key of HeartShown.getInstance().exportValid(EXCLUDE_LIMIT)) {
+      cachedExclude.add(key);
+    }
+    const favKeys: Set<string> = this.favoriteKeys();
+    favKeys.forEach((key: string) => {
+      cachedExclude.delete(key);
+    });
+    let dropped: number = 0;
+    const kept: SongItem[] = [];
+    for (const item of cached) {
+      if (cachedExclude.has(songKeyOfItem(item))) {
+        dropped += 1;
+        continue;
+      }
+      kept.push(item);
+    }
+    if (dropped > 0) {
+      hilog.info(0x0001, 'HeartRadio', '缓存排除表：%{public}d → %{public}d（挑了没听/听过冷却中挡掉 %{public}d）',
+        cached.length, kept.length, dropped);
+    }
+    if (kept.length === 0) {
+      return 0;
+    }
+    await this.applyLibrary(kept, fresh.size > 0 ? fresh : undefined, collected, origins);
+    return kept.length;
   }
 
   /**
@@ -439,6 +475,10 @@ export class HeartRadio {
      */
     const exclude: Set<string> = new Set<string>();
     for (const key of HeartSeen.getInstance().exportRecent(EXCLUDE_LIMIT)) {
+      exclude.add(key);
+    }
+    // 「出过但没看到」的短冷却也算排除（时长远小于挑了没听）
+    for (const key of HeartShown.getInstance().exportValid(EXCLUDE_LIMIT)) {
       exclude.add(key);
     }
     const favKeys: Set<string> = this.favoriteKeys();
@@ -1670,6 +1710,26 @@ export class HeartRadio {
     }
   }
 
+  /**
+   * 标记「这些歌真的被用户看到了」→ 进「挑了没听」冷却池
+   *
+   * 与出歌解耦：出歌只保证本会话不重复，**看到**才算数。
+   *   · 探索页翻到某张卡 → markSeen([song])
+   *   · 播放列表滑动，露出哪几行 → markSeen(那几行)
+   */
+  markSeen(items: SongItem[]): void {
+    if (items.length === 0) {
+      return;
+    }
+    const keys: string[] = [];
+    for (const item of items) {
+      keys.push(songKeyOfItem(item));
+    }
+    HeartSeen.getInstance().add(keys, RecommendSettings.getInstance().getTempExcludeMs());
+    hilog.info(0x0001, 'HeartRadio', '看到 %{public}d 首 → 进冷却池（共 %{public}d）',
+      keys.length, HeartSeen.getInstance().size());
+  }
+
   /** 快速取批（无 MMR）：启动预热专用，见 HeartEngine.nextBatchFast */
   batchFast(count: number): ExploreCard[] {
     if (!this.ready) {
@@ -1692,9 +1752,7 @@ export class HeartRadio {
       seenKeys.push(key);
       out.push(new ExploreCard(song, pick));
     }
-    if (seenKeys.length > 0) {
-      HeartSeen.getInstance().add(seenKeys, RecommendSettings.getInstance().getTempExcludeMs());
-    }
+    // 预热快取也不进冷却池：这些歌还没被用户看到（见 markSeen）
     return out;
   }
 
@@ -1840,13 +1898,24 @@ export class HeartRadio {
     if (!this.ready) {
       return [];
     }
-    const picks: HeartPick[] = this.engine.nextBatch(count, this.shownIds);
     const out: ExploreCard[] = [];
     let dislikedDropped: number = 0;
     let likedDropped: number = 0;
+    let rounds: number = 0;
     const likedDropPercent: number = RecommendSettings.getInstance().getLikedDropPercent();
-    for (let i = 0; i < picks.length; i++) {
-      const pick: HeartPick = picks[i];
+    /*
+     * 一轮可能出不够：收藏歌按概率筛、不感兴趣名单、已推过（shownIds）都会吃掉配额。
+     * 以前只问引擎一次，过滤完只剩 0~7 首，界面上就是「这次没取到候选」。
+     * 现在最多补问 3 轮，凑满 count 或引擎说没有了为止。
+     */
+    while (out.length < count && rounds < 3) {
+      rounds += 1;
+      const picks: HeartPick[] = this.engine.nextBatch(count - out.length, this.shownIds);
+      if (picks.length === 0) {
+        break;
+      }
+      for (let i = 0; i < picks.length; i++) {
+        const pick: HeartPick = picks[i];
       if (pick.item === null) {
         continue;
       }
@@ -1872,26 +1941,39 @@ export class HeartRadio {
        */
       if (this.isLikedSong(song) && Math.random() * 100 < likedDropPercent) {
         likedDropped += 1;
+        // 同上：记进 shown，否则引擎会一直挑同一批被筛掉的收藏歌
+        this.shownIds.add(song.id);
+        this.shownKeys.add(key);
         continue;
       }
       // 播放列表最后一道关：不喜欢名单里的歌不进队列
       // （池子清洗只在新建池时跑，缓存恢复/增量补池会绕过去，所以这里必须再挡一次）
       if (this.isDislikedSong(song)) {
         dislikedDropped += 1;
+        this.shownIds.add(song.id);
+        this.shownKeys.add(key);
         continue;
       }
       this.shownIds.add(song.id);
       this.shownKeys.add(key);
       seenKeys.push(key);
-      out.push(new ExploreCard(song, pick));
+        out.push(new ExploreCard(song, pick));
+      }
     }
-    if (seenKeys.length > 0) {
-      // 跨会话记住「这首歌推过了」：重新加载/重启之后它不会再被召回
-      // 先按「临时」记账：真播了再升级成长期（见 played / completed）
-      HeartSeen.getInstance().add(seenKeys, RecommendSettings.getInstance().getTempExcludeMs());
+    // 出过的歌进「短冷却」：不是「挑了没听」，只是别再马上重复（时长可配）
+    if (RecommendSettings.getInstance().isShownCooldownEnabled() && seenKeys.length > 0) {
+      HeartShown.getInstance().add(seenKeys, RecommendSettings.getInstance().getShownCooldownMs());
     }
+    /*
+     * 这里**不再**把整批歌写进冷却池。
+     *
+     * 以前的语义是「出过一屏 = 都算挑了没听」——但用户只看到第一张，
+     * 剩下 19 首是加载进播放列表、根本没出现在屏幕上，却也被排除 24 小时。
+     * 现在改成：真正被看到（探索页翻到 / 播放列表滑到）才算，
+     * 见 markSeen()。这里只保留本会话内的去重（shownIds / shownKeys）。
+     */
     if (likedDropped > 0) {
-      hilog.info(0x0001, 'HeartRadio', '出歌时过滤收藏歌：%{public}d 首（概率 %{public}d%%）',
+      hilog.info(0x0001, 'HeartRadio', '出歌时过滤收藏歌：%{public}d 首（概率 %{public}d%）',
         likedDropped, likedDropPercent);
     }
     if (dislikedDropped > 0) {

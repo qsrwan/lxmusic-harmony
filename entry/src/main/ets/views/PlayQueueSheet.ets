@@ -17,6 +17,7 @@ import { dustBus, DustPoint, dustPointOf } from '../ui/Dust';
 import { DownloadItem, DownloadManager, downloadKeyOf } from '../core/download/DownloadManager';
 import { isLocalSong } from '../core/local/LocalMusic';
 import { isWebDavSong } from '../core/webdav/WebDavLibrary';
+import { sharedHeartRadio } from '../core/heart/HeartRadio';
 
 /**
  * 播放列表的内容
@@ -93,6 +94,8 @@ export struct PlayQueueContent {
   @State playingIndex: number = -1;
   /** 列表顶部当前是第几行（重载数据源后用它把滚动位置复原，避免跳回顶部） */
   @State topRow: number = 0;
+  /** 已经「看到」到第几行（滚动时增量标记，避免重复刷日志） */
+  @State lastSeenRow: number = -1;
   /**
    * 队列条数：既给「共 N 首」（在 pages/Index.ets 的 bindSheet 标题里）用，也是这里重读队列的
    * 触发条件之一 —— `pushQueueState` 每改一次队列都会写它。改完会走下面的 refresh()。
@@ -265,6 +268,31 @@ export struct PlayQueueContent {
    * 判据是**进度百分比**：滑到 85% 或只剩 3 行时触发，不等真正到底。
    * 这样补歌发生在「手指还在滑、但已接近底部」的时候，追加几行不会打断滚动。
    */
+  /**
+   * 播放列表滑到哪、哪几行就算「看到」→ 进「挑了没听」冷却池
+   *
+   * 用户的要求：只有**真在列表里露出来过**的歌才算挑过；只是加载进队列、
+   * 从没出现在屏幕上的不该被排除。所以这里按可视区末尾增量标记。
+   */
+  private markSeenUpTo(endIndex: number): void {
+    if (endIndex <= this.lastSeenRow) {
+      return;
+    }
+    const from: number = this.lastSeenRow + 1;
+    const to: number = Math.min(endIndex, this.items.length - 1);
+    if (from > to) {
+      return;
+    }
+    const batch: SongItem[] = [];
+    for (let i = from; i <= to; i++) {
+      batch.push(this.items[i]);
+    }
+    this.lastSeenRow = to;
+    if (batch.length > 0) {
+      sharedHeartRadio().markSeen(batch);
+    }
+  }
+
   private maybeExtend(endIndex: number): void {
     const total: number = this.items.length;
     /*
@@ -730,6 +758,7 @@ export struct PlayQueueContent {
         .onScrollIndex((start: number, end: number) => {
           this.topRow = start;
           this.maybeExtend(end);
+          this.markSeenUpTo(end);
         })
         .onReachEnd(() => {
           this.maybeExtend(this.items.length - 1);

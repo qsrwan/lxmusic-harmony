@@ -140,6 +140,10 @@ interface RecommendSettingsData {
   collectedChannel?: boolean;
   /** 候选池「重新加载」时是否丢掉关键词缓存、重新问一次云端（默认开） */
   kwRefreshOnReload?: boolean;
+  /** 「出过但没看到」是否要短冷却（默认开） */
+  shownCooldownEnabled?: boolean;
+  /** 短冷却分钟数（默认 120） */
+  shownCooldownMinutes?: number;
   /** 实验：用歌词判语种（会覆盖模型/歌名判出的语种） */
   lyricLang?: boolean;
   /** 平台语种字段（QQ language，免费且准） */
@@ -266,6 +270,8 @@ export class RecommendSettings {
   /** 收藏歌单召回：默认关 */
   private collectedChannel: boolean = false;
   private kwRefreshOnReload: boolean = true;
+  private shownCooldownEnabled: boolean = true;
+  private shownCooldownMinutes: number = 120;
   /** 歌词判语种（实验功能，默认开） */
   private lyricLang: boolean = true;
   /** 平台语种字段：默认开 */
@@ -373,6 +379,8 @@ export class RecommendSettings {
       likedDropPercent: this.likedDropPercent,
       collectedChannel: this.collectedChannel,
       kwRefreshOnReload: this.kwRefreshOnReload,
+      shownCooldownEnabled: this.shownCooldownEnabled,
+      shownCooldownMinutes: this.shownCooldownMinutes,
       lyricLang: this.lyricLang,
       platformLang: this.platformLang,
       aiThinking: this.aiThinking,
@@ -497,6 +505,12 @@ export class RecommendSettings {
     }
     if (data.kwRefreshOnReload !== undefined) {
       this.kwRefreshOnReload = data.kwRefreshOnReload;
+    }
+    if (data.shownCooldownEnabled !== undefined) {
+      this.shownCooldownEnabled = data.shownCooldownEnabled;
+    }
+    if (data.shownCooldownMinutes !== undefined && data.shownCooldownMinutes > 0) {
+      this.shownCooldownMinutes = data.shownCooldownMinutes;
     }
     if (data.lyricLang !== undefined) {
       this.lyricLang = data.lyricLang;
@@ -1296,6 +1310,38 @@ export class RecommendSettings {
     }
     this.kwRefreshOnReload = on;
     AppStorage.setOrCreate('recommend_kw_refresh_reload', on);
+    this.write();
+  }
+
+  /** 「出过但没看到」的短冷却开关 */
+  isShownCooldownEnabled(): boolean {
+    return this.shownCooldownEnabled;
+  }
+
+  setShownCooldownEnabled(on: boolean): void {
+    if (on === this.shownCooldownEnabled) {
+      return;
+    }
+    this.shownCooldownEnabled = on;
+    AppStorage.setOrCreate('recommend_shown_cooldown', on);
+    this.write();
+  }
+
+  /** 短冷却时长（毫秒） */
+  getShownCooldownMs(): number {
+    return this.shownCooldownMinutes * 60 * 1000;
+  }
+
+  getShownCooldownMinutes(): number {
+    return this.shownCooldownMinutes;
+  }
+
+  setShownCooldownMinutes(minutes: number): void {
+    if (minutes <= 0 || minutes === this.shownCooldownMinutes) {
+      return;
+    }
+    this.shownCooldownMinutes = minutes;
+    AppStorage.setOrCreate('recommend_shown_minutes', minutes);
     this.write();
   }
 
