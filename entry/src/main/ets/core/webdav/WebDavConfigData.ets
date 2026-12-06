@@ -233,6 +233,41 @@ export interface ConfigSyncSettings {
   aiCloudModel?: string;
   /** 心动模式画像快照（口味向量 / 亲和 / 黑名单的 JSON） */
   heartProfile?: string;
+
+  // ---- 2026-12 新增：标签 / 收藏 / 关键词 / 冷却 ----
+  /** 收藏的歌均匀打散 */
+  likedSpread?: boolean;
+  /** 候选池里收藏歌被筛掉的概率（0~100） */
+  likedDropPercent?: number;
+  /** 收藏的在线歌单是否参与召回 */
+  collectedChannel?: boolean;
+  /** 智能打标总开关 */
+  tagMode?: boolean;
+  /** 每首歌打几个标签 */
+  tagCount?: number;
+  /** 歌词探测（纯音乐 / 语种） */
+  lyricProbe?: boolean;
+  /** 歌词判语种（实验） */
+  lyricLang?: boolean;
+  /** 用 QQ language 字段判语种 */
+  platformLang?: boolean;
+  /** 云端打标是否开思考模式 */
+  aiThinking?: boolean;
+  /** 库外标签是否云端归一 */
+  tagCloudNorm?: boolean;
+  /** 启用的标签维度（逗号分隔） */
+  tagDims?: string;
+  /** 打标最短间隔（秒） */
+  tagIntervalSec?: number;
+  /** 用户画像描述 */
+  profileDesc?: string;
+  /** 定期重算画像间隔（天，0=关） */
+  kwPeriodicDays?: number;
+  /** 重新加载候选池时是否重算关键词 */
+  kwRefreshOnReload?: boolean;
+  /** 出过但没看到的短冷却 */
+  shownCooldownEnabled?: boolean;
+  shownCooldownMinutes?: number;
 }
 
 /**
@@ -527,6 +562,24 @@ export function captureSettings(): ConfigSyncSettings {
       ? RecommendSettings.getInstance().getAiCloudKey() : '',
     aiCloudModel: RecommendSettings.getInstance().getAiCloudModel(),
     heartProfile: exportHeartProfile(),
+    // ---- 2026-12 新增：标签 / 收藏 / 关键词 / 冷却 ----
+    likedSpread: RecommendSettings.getInstance().isLikedSpread(),
+    likedDropPercent: RecommendSettings.getInstance().getLikedDropPercent(),
+    collectedChannel: RecommendSettings.getInstance().isCollectedChannel(),
+    tagMode: RecommendSettings.getInstance().isTagMode(),
+    tagCount: RecommendSettings.getInstance().getTagCount(),
+    lyricProbe: RecommendSettings.getInstance().isLyricProbe(),
+    lyricLang: RecommendSettings.getInstance().isLyricLang(),
+    platformLang: RecommendSettings.getInstance().isPlatformLang(),
+    aiThinking: RecommendSettings.getInstance().isAiThinking(),
+    tagCloudNorm: RecommendSettings.getInstance().isTagCloudNorm(),
+    tagDims: RecommendSettings.getInstance().getTagDims().join(','),
+    tagIntervalSec: RecommendSettings.getInstance().getTagIntervalSec(),
+    profileDesc: RecommendSettings.getInstance().getProfileDesc(),
+    kwPeriodicDays: RecommendSettings.getInstance().getKwPeriodicDays(),
+    kwRefreshOnReload: RecommendSettings.getInstance().isKwRefreshOnReload(),
+    shownCooldownEnabled: RecommendSettings.getInstance().isShownCooldownEnabled(),
+    shownCooldownMinutes: RecommendSettings.getInstance().getShownCooldownMinutes(),
     downloadQuality: download.getQuality(),
     downloadNameFormat: download.getNameFormat(),
     downloadMarkQuality: download.isMarkQuality(),
@@ -1172,6 +1225,75 @@ export function applySettings(settings: ConfigSyncSettings): number {
   if (settings.kwAutoRefreshEnabled !== undefined) {
     rs.setKwAutoRefresh(settings.kwAutoRefreshEnabled,
       settings.kwAutoRefreshPlays ?? rs.getKwAutoRefreshPlays());
+    applied++;
+  }
+  // ---- 2026-12 新增 ----
+  if (settings.likedSpread !== undefined) {
+    rs.setLikedSpread(settings.likedSpread);
+    applied++;
+  }
+  if (settings.likedDropPercent !== undefined) {
+    rs.setLikedDropPercent(settings.likedDropPercent);
+    applied++;
+  }
+  if (settings.collectedChannel !== undefined) {
+    rs.setCollectedChannel(settings.collectedChannel);
+    applied++;
+  }
+  if (settings.tagMode !== undefined) {
+    rs.setTagMode(settings.tagMode);
+    applied++;
+  }
+  if (settings.tagCount !== undefined) {
+    rs.setTagCount(settings.tagCount);
+    applied++;
+  }
+  if (settings.lyricProbe !== undefined) {
+    rs.setLyricProbe(settings.lyricProbe);
+    applied++;
+  }
+  if (settings.lyricLang !== undefined) {
+    rs.setLyricLang(settings.lyricLang);
+    applied++;
+  }
+  if (settings.platformLang !== undefined) {
+    rs.setPlatformLang(settings.platformLang);
+    applied++;
+  }
+  if (settings.aiThinking !== undefined) {
+    rs.setAiThinking(settings.aiThinking);
+    applied++;
+  }
+  if (settings.tagCloudNorm !== undefined) {
+    rs.setTagCloudNorm(settings.tagCloudNorm);
+    applied++;
+  }
+  if (settings.tagDims !== undefined && settings.tagDims.length > 0) {
+    rs.setTagDims(settings.tagDims.split(',').filter((d: string) => d.length > 0));
+    applied++;
+  }
+  if (settings.tagIntervalSec !== undefined) {
+    rs.setTagIntervalSec(settings.tagIntervalSec);
+    applied++;
+  }
+  if (settings.profileDesc !== undefined) {
+    rs.setProfileDesc(settings.profileDesc);
+    applied++;
+  }
+  if (settings.kwPeriodicDays !== undefined) {
+    rs.setKwPeriodicDays(settings.kwPeriodicDays);
+    applied++;
+  }
+  if (settings.kwRefreshOnReload !== undefined) {
+    rs.setKwRefreshOnReload(settings.kwRefreshOnReload);
+    applied++;
+  }
+  if (settings.shownCooldownEnabled !== undefined) {
+    rs.setShownCooldownEnabled(settings.shownCooldownEnabled);
+    applied++;
+  }
+  if (settings.shownCooldownMinutes !== undefined) {
+    rs.setShownCooldownMinutes(settings.shownCooldownMinutes);
     applied++;
   }
   if (settings.aiCloudBase !== undefined || settings.aiCloudKey !== undefined
