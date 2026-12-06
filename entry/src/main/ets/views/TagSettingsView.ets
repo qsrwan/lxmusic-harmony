@@ -292,7 +292,7 @@ export struct TagSettingsView {
                     RecommendSettings.getInstance().setTagIntervalSec(sec);
                     this.status = `打标最短间隔：${this.intervalLabel(sec)}`;
                   })
-              }, (sec: number) => 'iv_' + sec)
+              }, (sec: number) => 'iv_' + sec + '_' + this.tagInterval)
             }
             .width('100%')
           }

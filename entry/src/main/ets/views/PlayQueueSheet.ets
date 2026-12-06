@@ -133,6 +133,7 @@ export struct PlayQueueContent {
   private dustY: number = 0;
 
   aboutToAppear(): void {
+    this.logOpenState();
     this.refresh();
     this.playingIndex = PlaySession.getInstance().currentIndex;
     // 面板刚挂载时高度未定，这一滚可能被丢掉；下一帧再补一次
@@ -266,13 +267,23 @@ export struct PlayQueueContent {
    */
   private maybeExtend(endIndex: number): void {
     const total: number = this.items.length;
-    // 队列很短时不补：一屏都不到，补了反而让列表整体重建
-    if (total < EXT_SHORT_QUEUE) {
-      return;
-    }
+    /*
+     * 诊断：每个早退分支都说明原因。
+     * 用户反馈「滑到底不补歌」时，没有这些日志就只能靠猜（canExtendQueue 没注册？
+     * 队列太短？进度没到？冷却没结束？）。
+     */
     if (!PlaySession.getInstance().canExtendQueue) {
+      hilog.info(0x0001, 'PlayQueueSheet', '不补歌：没有注册扩展加载器（不是探索队列）');
       return;
     }
+    /*
+     * 探索队列不做「太短就不补」的判断。
+     *
+     * 原来 total < 8 直接返回，本意是「一屏都不到的普通队列别瞎补」——
+     * 但探索队列本来就可能很短（恢复现场 / 刚换新只出了一屏的几首），
+     * 于是用户看到「列表只有 2 首，滑到底也不加歌」。
+     * 现在短队列照样补，补的正是探索的候选。
+     */
     const progress: number = total <= 1 ? 1 : endIndex / (total - 1);
     const remaining: number = total - 1 - endIndex;
     if (progress < EXTEND_PROGRESS && remaining > EXTEND_NEAR) {
@@ -285,6 +296,8 @@ export struct PlayQueueContent {
     if (Date.now() - this.lastExtendAt < EXTEND_COOLDOWN_MS) {
       return;
     }
+    hilog.info(0x0001, 'PlayQueueSheet', '触发补歌：末端 %{public}d / 共 %{public}d（剩余 %{public}d）',
+      endIndex, total, remaining);
     this.extendTimer = setTimeout(() => {
       this.extendTimer = -1;
       void this.extendQueue();
@@ -297,6 +310,25 @@ export struct PlayQueueContent {
    * 只有探索模式注册了 extend 加载器；普通歌单队列 `canExtendQueue` 为 false，
    * 这里立刻返回，不会出现「滑到底莫名其妙多出歌」。
    */
+  /** 面板打开时记一行：条数 + 是否注册了扩展加载器 */
+  private logOpenState(): void {
+    const count: number = PlaySession.getInstance().queue.length;
+    const extendable: boolean = PlaySession.getInstance().canExtendQueue;
+    hilog.info(0x0001, 'PlayQueueSheet', '打开队列：%{public}d 首｜canExtend=%{public}s',
+      count, String(extendable));
+    /*
+     * 队列明显不满一屏就主动补一次：
+     * 用户打开播放列表是想看到「接下来听什么」，只有 2 首时列表空得莫名其妙。
+     * 只在探索队列上做（canExtend=true），普通歌单队列不动。
+     */
+    if (extendable && count > 0 && count < EXT_SHORT_QUEUE && !this.extending) {
+      hilog.info(0x0001, 'PlayQueueSheet', '队列偏短（%{public}d 首），打开时先补一批', count);
+      setTimeout(() => {
+        void this.extendQueue();
+      }, 300);
+    }
+  }
+
   private async extendQueue(): Promise<void> {
     if (this.extending) {
       return;

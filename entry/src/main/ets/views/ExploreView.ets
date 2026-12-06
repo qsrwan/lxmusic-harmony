@@ -174,6 +174,7 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
   private refilling: boolean = false;
   /** 引擎预热只跑一次（重复进入页面时不要重入） */
   private warming: boolean = false;
+  private warmingRetried: boolean = false;
   /** 正在换一批（防连点：一次换批要重排一屏） */
   @State reshuffling: boolean = false;
   /** 正在「换新」：重新拉候选池（网络），比换一批重 */
@@ -285,6 +286,22 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
        * 池子会落盘（HeartCache）：进程重启后 prepareCached() 已经把它从文件读回来了，
        * 这里只要还有池子就直接用，**不联网**。只有「文件也没有、内存也没有」才拉一次。
        */
+      /*
+       * 缓存读出来 0 首、内存里也没有池子：说明池子废了（强杀留下的半截缓存、
+       * 或换过音源）。这时**必须**拉一次，否则探索页会一直是空池子 ——
+       * 用户看到的就是「播放列表只有 2 首、滑到底也不补歌」。
+       * 以前这里只判断「队列是否为空」，队列里恰有几首旧歌时会一路跳过。
+       */
+      if (cached === 0 && this.radio.pooled === 0 && !this.renewing && !this.warmingRetried) {
+        this.warmingRetried = true;
+        hilog.info(0x0001, 'ExploreView', '缓存池为空，主动拉一次候选池');
+        try {
+          const fresh: number = await this.radio.refresh();
+          hilog.info(0x0001, 'ExploreView', '主动拉池结果：%{public}d 首', fresh);
+        } catch (e) {
+          hilog.warn(0x0001, 'ExploreView', '主动拉池失败：%{public}s', String(e));
+        }
+      }
       if (this.radio.isReady && this.radio.pooled > 0) {
         if (PlaySession.getInstance().queue.length === 0) {
           // 队列被清过（比如上次换新后没播）：先补一屏，后面的滑到底再补

@@ -1601,9 +1601,15 @@ export class HeartRadio {
     }
   }
 
+  /** 这首歌是不是收藏过的（按 songKey 比对，和 favoriteKeys 同一口径） */
+  private isLikedSong(song: SongItem): boolean {
+    return this.favoriteKeys().has(songKeyOfItem(song));
+  }
+
   private maybeMixLiked(cards: ExploreCard[]): ExploreCard[] {
     const settings: RecommendSettings = RecommendSettings.getInstance();
-    if (!settings.isLikedPool() || cards.length < 3) {
+    // 只有 random 模式才抽；off/normal 都不抽
+    if (settings.getLikedMode() !== 'random' || cards.length < 3) {
       return cards;
     }
     // 20% 概率：随机数落在前 1/5 才抽
@@ -1716,6 +1722,8 @@ export class HeartRadio {
     const picks: HeartPick[] = this.engine.nextBatch(count, this.shownIds);
     const out: ExploreCard[] = [];
     let dislikedDropped: number = 0;
+    let likedDropped: number = 0;
+    const likedDropPercent: number = RecommendSettings.getInstance().getLikedDropPercent();
     for (let i = 0; i < picks.length; i++) {
       const pick: HeartPick = picks[i];
       if (pick.item === null) {
@@ -1727,6 +1735,22 @@ export class HeartRadio {
       }
       const key: string = songKeyOfItem(song);
       if (this.shownKeys.has(key)) {
+        continue;
+      }
+      /*
+       * 收藏歌按模式处理：
+       *   off / random —— 先全部滤掉（random 之后由 maybeMixLiked 按 20% 抽一首回来）
+       *   normal       —— 不做特殊处理，按打分正常参与
+       */
+      /*
+       * 收藏歌：按设置的概率**随机丢掉**。
+       *
+       * 收藏歌会通过「收藏歌单」「账号推荐」等渠道混进候选池 —— 用户的意思是：
+       * 池子里出现收藏过的歌时，按一个可控概率直接筛掉，而不是由我们主动插一首进来。
+       * 概率 100% = 收藏歌完全不参与；0% = 全部保留（相当于正常参与）。
+       */
+      if (this.isLikedSong(song) && Math.random() * 100 < likedDropPercent) {
+        likedDropped += 1;
         continue;
       }
       // 播放列表最后一道关：不喜欢名单里的歌不进队列
@@ -1745,12 +1769,16 @@ export class HeartRadio {
       // 先按「临时」记账：真播了再升级成长期（见 played / completed）
       HeartSeen.getInstance().add(seenKeys, RecommendSettings.getInstance().getTempExcludeMs());
     }
+    if (likedDropped > 0) {
+      hilog.info(0x0001, 'HeartRadio', '出歌时过滤收藏歌：%{public}d 首（概率 %{public}d%%）',
+        likedDropped, likedDropPercent);
+    }
     if (dislikedDropped > 0) {
       hilog.info(0x0001, 'HeartRadio', '出歌时过滤不喜欢：挡掉 %{public}d 首（本批 %{public}d 首）',
         dislikedDropped, out.length);
     }
-    // 收藏池：按概率抽一首插进来（默认关）
-    const mixed: ExploreCard[] = this.maybeMixLiked(out);
+    // 不再主动从收藏里插歌：收藏歌只可能来自召回，进来时按上面的概率过滤
+    const mixed: ExploreCard[] = out;
     // 收藏过的歌不要挤在一起：均匀打散（开关控制，默认开）
     if (!RecommendSettings.getInstance().isLikedSpread()) {
       return mixed;

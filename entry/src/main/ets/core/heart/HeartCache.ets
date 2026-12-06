@@ -110,6 +110,7 @@ export class HeartCache {
     try {
       const exists: boolean = await fs.access(this.file).then(() => true).catch(() => false);
       if (!exists) {
+        hilog.info(0x0001, 'HeartCache', 'load 跳过：缓存文件不存在');
         return [];
       }
       const text: string = await fs.readText(this.file);
@@ -119,6 +120,8 @@ export class HeartCache {
       }
       const head: CachedPool = JSON.parse(lines[0]) as CachedPool;
       if (head.source !== source || head.version !== CACHE_VERSION) {
+        hilog.info(0x0001, 'HeartCache', 'load 跳过：来源/版本不符（文件 %{public}s v%{public}d / 当前 %{public}s v%{public}d）',
+          head.source, head.version, source, CACHE_VERSION);
         return [];
       }
       const out: SongItem[] = [];
@@ -142,7 +145,11 @@ export class HeartCache {
           await HeartCache.yieldToUi();
         }
       }
-    hilog.info(0x0001, 'HeartCache', 'load 完成 %{public}d 首', out.length);
+      hilog.info(0x0001, 'HeartCache', 'load 完成 %{public}d 首', out.length);
+      if (out.length === 0) {
+        hilog.warn(0x0001, 'HeartCache',
+          'load 结果 0 首：缓存可能被强杀中断（只剩文件头），下次建池会重写');
+      }
       return out;
     } catch (e) {
       return [];
@@ -160,8 +167,17 @@ export class HeartCache {
       source: source,
       songs: [],
     };
+    /*
+     * 先写临时文件、写完再 rename 覆盖正式文件。
+     *
+     * 直接 TRUNC 正式文件的话，写到一半被系统强杀（或用户强退）就会留下
+     * 「只有文件头、0 首歌」的半截缓存 —— 下次启动 prepareCached 读出 0 首，
+     * 探索页就成了空池子（用户看到「列表只有 2 首、滑到底不补歌」）。
+     * rename 是原子的：要么旧文件完整，要么新文件完整。
+     */
+    const tmp: string = this.file + '.tmp';
     try {
-      const handle = fs.openSync(this.file,
+      const handle = fs.openSync(tmp,
         fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
       try {
         fs.writeSync(handle.fd, JSON.stringify(head) + '\n');
@@ -186,8 +202,10 @@ export class HeartCache {
       } finally {
         fs.closeSync(handle);
       }
+      fs.renameSync(tmp, this.file);
     } catch (e) {
       // 缓存写失败不影响主流程
+      hilog.warn(0x0001, 'HeartCache', 'save 失败：%{public}s', String(e));
     }
   }
 

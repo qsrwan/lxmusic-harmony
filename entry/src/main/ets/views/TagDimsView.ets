@@ -151,7 +151,7 @@ export struct TagDimsView {
             if (index < DIMS.length - 1) {
               Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25).margin({ left: 16, right: 16 })
             }
-          }, (info: DimInfo) => 'dim_' + info.dim)
+          }, (info: DimInfo) => 'dim_' + info.dim + '_' + String(this.isOn(info.dim)))
         }
         .width(cardWidthOf(this.windowWidth))
         .borderRadius(R_CARD)
