@@ -268,6 +268,28 @@ export interface ConfigSyncSettings {
   /** 出过但没看到的短冷却 */
   shownCooldownEnabled?: boolean;
   shownCooldownMinutes?: number;
+
+  // ---- 2026-12 追加：种子模式 / 口味体检 / 防固化护栏 ----
+  /** 「以歌找歌」入口 */
+  seedRadioEnabled?: boolean;
+  /** 种子：单曲/歌手通道 */
+  seedUseChannels?: boolean;
+  /** 种子：关键词歌单通道 */
+  seedUsePlaylists?: boolean;
+  /** 口味体检入口 */
+  tasteCheckupEnabled?: boolean;
+  /** 关键词统计窗口（首） */
+  kwRecentWindow?: number;
+  /** 关键词双窗口（长期 + 近期） */
+  kwDualWindow?: boolean;
+  /** 每批同艺人限量 */
+  artistCapEnabled?: boolean;
+  artistCapPerBatch?: number;
+  /** 种子召回占比上限 */
+  seedShareEnabled?: boolean;
+  seedSharePercent?: number;
+  /** 种子模式反馈打折 */
+  seedFeedbackDiscount?: boolean;
 }
 
 /**
@@ -580,6 +602,18 @@ export function captureSettings(): ConfigSyncSettings {
     kwRefreshOnReload: RecommendSettings.getInstance().isKwRefreshOnReload(),
     shownCooldownEnabled: RecommendSettings.getInstance().isShownCooldownEnabled(),
     shownCooldownMinutes: RecommendSettings.getInstance().getShownCooldownMinutes(),
+    // ---- 2026-12 追加 ----
+    seedRadioEnabled: RecommendSettings.getInstance().isSeedRadioEnabled(),
+    seedUseChannels: RecommendSettings.getInstance().isSeedUseChannels(),
+    seedUsePlaylists: RecommendSettings.getInstance().isSeedUsePlaylists(),
+    tasteCheckupEnabled: RecommendSettings.getInstance().isTasteCheckupEnabled(),
+    kwRecentWindow: RecommendSettings.getInstance().getKwRecentWindow(),
+    kwDualWindow: RecommendSettings.getInstance().isKwDualWindow(),
+    artistCapEnabled: RecommendSettings.getInstance().isArtistCapEnabled(),
+    artistCapPerBatch: RecommendSettings.getInstance().getArtistCapPerBatch(),
+    seedShareEnabled: RecommendSettings.getInstance().isSeedShareEnabled(),
+    seedSharePercent: RecommendSettings.getInstance().getSeedSharePercent(),
+    seedFeedbackDiscount: RecommendSettings.getInstance().isSeedFeedbackDiscount(),
     downloadQuality: download.getQuality(),
     downloadNameFormat: download.getNameFormat(),
     downloadMarkQuality: download.isMarkQuality(),
@@ -1294,6 +1328,51 @@ export function applySettings(settings: ConfigSyncSettings): number {
   }
   if (settings.shownCooldownMinutes !== undefined) {
     rs.setShownCooldownMinutes(settings.shownCooldownMinutes);
+    applied++;
+  }
+  // ---- 2026-12 追加：种子模式 / 体检 / 护栏 ----
+  if (settings.seedRadioEnabled !== undefined) {
+    rs.setSeedRadioEnabled(settings.seedRadioEnabled);
+    applied++;
+  }
+  if (settings.seedUseChannels !== undefined) {
+    rs.setSeedUseChannels(settings.seedUseChannels);
+    applied++;
+  }
+  if (settings.seedUsePlaylists !== undefined) {
+    rs.setSeedUsePlaylists(settings.seedUsePlaylists);
+    applied++;
+  }
+  if (settings.tasteCheckupEnabled !== undefined) {
+    rs.setTasteCheckupEnabled(settings.tasteCheckupEnabled);
+    applied++;
+  }
+  if (settings.kwRecentWindow !== undefined) {
+    rs.setKwRecentWindow(settings.kwRecentWindow);
+    applied++;
+  }
+  if (settings.kwDualWindow !== undefined) {
+    rs.setKwDualWindow(settings.kwDualWindow);
+    applied++;
+  }
+  if (settings.artistCapEnabled !== undefined) {
+    rs.setArtistCapEnabled(settings.artistCapEnabled);
+    applied++;
+  }
+  if (settings.artistCapPerBatch !== undefined) {
+    rs.setArtistCapPerBatch(settings.artistCapPerBatch);
+    applied++;
+  }
+  if (settings.seedShareEnabled !== undefined) {
+    rs.setSeedShareEnabled(settings.seedShareEnabled);
+    applied++;
+  }
+  if (settings.seedSharePercent !== undefined) {
+    rs.setSeedSharePercent(settings.seedSharePercent);
+    applied++;
+  }
+  if (settings.seedFeedbackDiscount !== undefined) {
+    rs.setSeedFeedbackDiscount(settings.seedFeedbackDiscount);
     applied++;
   }
   if (settings.aiCloudBase !== undefined || settings.aiCloudKey !== undefined

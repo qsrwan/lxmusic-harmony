@@ -254,6 +254,9 @@ export class HeartRadio {
   private seq: HeartSeqModel = new HeartSeqModel();
   /** 刷新流水线单飞标记（两阶段都跑完才释放） */
   private refreshing: boolean = false;
+  /** 当前池子是不是「以歌找歌」建的（用于反馈打折与占比判断） */
+  private seedSession: boolean = false;
+  private seedSessionAt: number = 0;
   /** 上次重建画像的时刻（配合 INTEREST_TTL_MS 做缓存） */
   private interestAt: number = 0;
   /** 上次写缓存时刻（节流用） */
@@ -282,11 +285,11 @@ export class HeartRadio {
     RecommendSettings.getInstance().bumpImportedPlays();
     this.maybeAutoRefreshKeywords();
     if (duration > 0 && ratio >= 0.85) {
-      this.engine.observe(doc, FB_COMPLETE, 1);
+      this.engine.observe(doc, FB_COMPLETE, this.fbScale());
     } else if (playedMs >= 30000 || (duration > 0 && ratio >= 0.2)) {
-      this.engine.observe(doc, FB_PLAY, weight);
+      this.engine.observe(doc, FB_PLAY, weight * this.fbScale());
     } else if (swiped) {
-      this.engine.observe(doc, FB_SKIP, 1);
+      this.engine.observe(doc, FB_SKIP, this.fbScale());
       this.consecutiveSkips++;
       if (this.consecutiveSkips >= 2 && this.sessionSeed !== null) {
         this.sessionSeed = null;
@@ -476,6 +479,7 @@ export class HeartRadio {
      *
      * 「喜欢」是显式的强正反馈：用户明确说了这首好，就该把它从排除池里拿出来。
      */
+    this.seedSession = false;
     const exclude: Set<string> = new Set<string>();
     for (const key of HeartSeen.getInstance().exportRecent(EXCLUDE_LIMIT)) {
       exclude.add(key);
@@ -893,6 +897,8 @@ export class HeartRadio {
     this.refreshing = true;
     try {
       const quality: string = PlaySession.getInstance().quality;
+      // 旧池快照：用来把「种子之外的普通候选」按比例掺回去，避免整池都是同一个方向
+      const prevPool: SongItem[] = this.poolOrder.slice();
       const gathered: SongItem[] = [];
       const seen: Set<string> = new Set<string>();
       const push = (item: SongItem): void => {
@@ -1001,6 +1007,41 @@ export class HeartRadio {
         hilog.warn(0x0001, 'HeartRadio', '以歌找歌：一首都没召回');
         return 0;
       }
+      const seedCount: number = gathered.length;
+      /*
+       * 种子占比上限：整池都来自「这一首歌的气质」会越听越窄。
+       * 取 seedShare（默认 40%），剩下从**上一版池子**里随机补，
+       * 保证每次以歌找歌之后仍有一半以上是按画像来的。
+       */
+      if (RecommendSettings.getInstance().isSeedShareEnabled()) {
+        const pct: number = Math.max(20, Math.min(90,
+          RecommendSettings.getInstance().getSeedSharePercent()));
+        const targetTotal: number = Math.ceil(seedCount * 100 / pct);
+        const need: number = Math.max(0, targetTotal - seedCount);
+        const pool: SongItem[] = prevPool.slice();
+        for (let i = pool.length - 1; i > 0; i--) {
+          const j: number = Math.floor(Math.random() * (i + 1));
+          const tmp: SongItem = pool[i];
+          pool[i] = pool[j];
+          pool[j] = tmp;
+        }
+        let added: number = 0;
+        for (const item of pool) {
+          if (added >= need) {
+            break;
+          }
+          const before: number = gathered.length;
+          push(item);
+          if (gathered.length > before) {
+            added += 1;
+          }
+        }
+        hilog.info(0x0001, 'HeartRadio',
+          '以歌找歌：种子 %{public}d 首 + 画像回落 %{public}d 首（种子占比 %{public}d%%）',
+          seedCount, added, pct);
+      }
+      this.seedSession = true;
+      this.seedSessionAt = Date.now();
       hilog.info(0x0001, 'HeartRadio', '以歌找歌：召回 %{public}d 首', gathered.length);
 
       /*
@@ -2098,6 +2139,9 @@ export class HeartRadio {
     let dislikedDropped: number = 0;
     let likedDropped: number = 0;
     let rounds: number = 0;
+    let artistDropped: number = 0;
+    const singerUsed: Map<string, number> = new Map<string, number>();
+    const albumUsedMap: Map<string, number> = new Map<string, number>();
     const likedDropPercent: number = RecommendSettings.getInstance().getLikedDropPercent();
     /*
      * 一轮可能出不够：收藏歌按概率筛、不感兴趣名单、已推过（shownIds）都会吃掉配额。
@@ -2138,6 +2182,22 @@ export class HeartRadio {
       if (this.isLikedSong(song) && Math.random() * 100 < likedDropPercent) {
         likedDropped += 1;
         // 同上：记进 shown，否则引擎会一直挑同一批被筛掉的收藏歌
+        /*
+         * 同艺人上限：以歌找歌很容易把同一个人的歌全捞进来，
+         * 一屏 20 首里 8 首是同一个歌手 —— 观感像「只推一个人」。这里按批限量。
+         */
+        if (RecommendSettings.getInstance().isArtistCapEnabled()) {
+          const cap: number = RecommendSettings.getInstance().getArtistCapPerBatch();
+          const singerKey: string = song.singer.length > 0 ? song.singer : song.name;
+          const used: number = singerUsed.get(singerKey) ?? 0;
+          if (used >= cap) {
+            artistDropped += 1;
+            this.shownIds.add(song.id);
+            this.shownKeys.add(key);
+            continue;
+          }
+          singerUsed.set(singerKey, used + 1);
+        }
         this.shownIds.add(song.id);
         this.shownKeys.add(key);
         continue;
@@ -2171,6 +2231,10 @@ export class HeartRadio {
     if (likedDropped > 0) {
       hilog.info(0x0001, 'HeartRadio', '出歌时过滤收藏歌：%{public}d 首（概率 %{public}d%）',
         likedDropped, likedDropPercent);
+    }
+    if (artistDropped > 0) {
+      hilog.info(0x0001, 'HeartRadio', '同艺人/同专辑上限：挡掉 %{public}d 首（每批每人最多 %{public}d 首）',
+        artistDropped, RecommendSettings.getInstance().getArtistCapPerBatch());
     }
     if (dislikedDropped > 0) {
       hilog.info(0x0001, 'HeartRadio', '出歌时过滤不喜欢：挡掉 %{public}d 首（本批 %{public}d 首）',
@@ -2257,7 +2321,7 @@ export class HeartRadio {
     const doc: HeartDoc | undefined = this.docsByKey.get(key);
     if (doc !== undefined) {
       doc.liked = true;
-      this.engine.observe(doc, FB_LIKE);
+      this.engine.observe(doc, FB_LIKE, this.fbScale());
     }
   }
 
@@ -2312,7 +2376,7 @@ export class HeartRadio {
       if (doc !== undefined && !doc.liked) {
         doc.liked = true;
         this.likedKeys.add(key);
-        this.engine.observe(doc, FB_LIKE);
+        this.engine.observe(doc, FB_LIKE, this.fbScale());
       }
     });
   }
@@ -2321,11 +2385,27 @@ export class HeartRadio {
   dislike(id: string): void {
     const doc: HeartDoc | undefined = this.docsById.get(id);
     if (doc !== undefined) {
-      this.engine.observe(doc, FB_SKIP);
+      this.engine.observe(doc, FB_SKIP, this.fbScale());
     }
   }
 
   /** 用户真的把这首播了 */
+  /**
+   * 种子模式下的反馈缩放
+   *
+   * 以歌找歌是「尝鲜」，不是长期口味：这里的喜欢/完播只该算半个信号，
+   * 否则一次「来点电音」就能把画像拽过去。6 小时后自动失效。
+   */
+  private fbScale(): number {
+    if (!this.seedSession || !RecommendSettings.getInstance().isSeedFeedbackDiscount()) {
+      return 1;
+    }
+    if (Date.now() - this.seedSessionAt > 6 * 60 * 60 * 1000) {
+      return 1;
+    }
+    return 0.5;
+  }
+
   played(id: string): void {
     const doc: HeartDoc | undefined = this.docsById.get(id);
     if (doc !== undefined) {
@@ -2349,7 +2429,7 @@ export class HeartRadio {
     }
     const doc: HeartDoc | undefined = this.docsById.get(id);
     if (doc !== undefined) {
-      this.engine.observe(doc, FB_COMPLETE);
+      this.engine.observe(doc, FB_COMPLETE, this.fbScale());
     }
   }
 
