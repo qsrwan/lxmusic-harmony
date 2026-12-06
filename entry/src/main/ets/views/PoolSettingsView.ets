@@ -37,9 +37,20 @@ export struct PoolSettingsView {
   @StorageLink('recommend_collected_channel') collectedChannel: boolean = false;
   /** 重新加载时是否重算关键词 */
   @StorageLink('recommend_kw_refresh_reload') kwRefreshOnReload: boolean = true;
+  /** 出过但没看到的短冷却 */
+  @StorageLink('recommend_shown_cooldown') shownCooldown: boolean = true;
+  @StorageLink('recommend_shown_minutes') shownMinutes: number = 120;
 
   @State busy: boolean = false;
   @State message: string = '';
+
+  private minutesLabel(min: number): string {
+    if (min < 60) {
+      return `${min} 分钟`;
+    }
+    const h: number = Math.floor(min / 60);
+    return `${h} 小时`;
+  }
 
   private hoursLabel(hours: number): string {
     if (hours < 24) {
@@ -182,6 +193,31 @@ export struct PoolSettingsView {
           HintText({
             text: '听过的歌**不是永久排除**：冷却期内不再出现，冷却结束会回到候选池，'
               + '并带一点点加权（+0.12）——只让它稍微靠前，不会反复推同一批。',
+          })
+          Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
+          ToggleSetting({
+            label: '出过但没看到的歌：短冷却',
+            value: this.shownCooldown,
+            onPick: (next: boolean) => {
+              this.shownCooldown = next;
+              RecommendSettings.getInstance().setShownCooldownEnabled(next);
+            },
+          })
+          Row({ space: 8 }) {
+            ForEach([30, 60, 120, 360, 1440], (min: number) => {
+              this.chip(this.minutesLabel(min), this.shownMinutes === min, () => {
+                this.shownMinutes = min;
+                RecommendSettings.getInstance().setShownCooldownMinutes(min);
+              })
+            }, (min: number) => 'sm_' + min + '_' + this.shownMinutes)
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Start)
+          HintText({
+            text: '只有**真的看到**（探索页翻到 / 播放列表滑到）才算「挑了没听」，按上面那个小时数冷却。\n'
+              + '这条管的是另一类：歌已经出进播放列表、但你根本没看到 —— 不该按 24 小时算，'
+              + '可也不该立刻又冒出来。\n'
+              + '默认 2 小时；关掉就是「出过也算，完全不去重」。',
           })
         }
         .width(cardWidthOf(this.windowWidth))
