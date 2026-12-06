@@ -33,6 +33,7 @@ import { ListenSettingsView } from '../views/ListenSettingsView';
 import { HeartImportView } from '../views/HeartImportView';
 import { AiCloudView } from '../views/AiCloudView';
 import { ProfileSettingsView } from '../views/ProfileSettingsView';
+import { ProfileBuildView } from '../views/ProfileBuildView';
 import { ExploreIntroView } from '../views/ExploreIntroView';
 import { TagSettingsView } from '../views/TagSettingsView';
 import { TagDimsView } from '../views/TagDimsView';
@@ -109,6 +110,8 @@ const PAGE_HEART_IMPORT: string = 'heart_import';
 const PAGE_AI_CLOUD: string = 'ai_cloud';
 /** 画像与关键词（心动模式的下级页） */
 const PAGE_PROFILE_SETTINGS: string = 'profile_settings';
+/** 建立 / 调整画像 */
+const PAGE_PROFILE_BUILD: string = 'profile_build';
 /** 探索页使用说明（心动模式的下级页） */
 const PAGE_EXPLORE_INTRO: string = 'explore_intro';
 /** 智能打标（心动模式的下级页） */
@@ -1381,6 +1384,10 @@ struct Index {
       this.go(PAGE_PROFILE_SETTINGS);
       return;
     }
+    if (action === 'profile_build') {
+      this.go(PAGE_PROFILE_BUILD);
+      return;
+    }
     if (action === 'explore_intro') {
       this.go(PAGE_EXPLORE_INTRO);
       return;
@@ -1800,7 +1807,15 @@ struct Index {
       }
       .titleBar(this.titleBarOptions('画像与关键词'))
 
-    } else if (name === PAGE_EXPLORE_INTRO) {
+    
+    } else if (name === PAGE_PROFILE_BUILD) {
+      HdsNavDestination() {
+        WidePane({ fadeTop: HDS_TITLE_BAR_HEIGHT + this.topInset + 10 }) {
+          ProfileBuildView({ bottomInset: this.bottomInset, topInset: HDS_TITLE_BAR_HEIGHT + this.topInset })
+        }
+      }
+      .titleBar(this.titleBarOptions('建立画像'))
+} else if (name === PAGE_EXPLORE_INTRO) {
       HdsNavDestination() {
         WidePane({ fadeTop: HDS_TITLE_BAR_HEIGHT + this.topInset + 10 }) {
           ExploreIntroView({ bottomInset: this.bottomInset, topInset: HDS_TITLE_BAR_HEIGHT + this.topInset })
