@@ -74,6 +74,32 @@ export struct ProfileSettingsView {
   /** 系统读出来的画像（只读展示） */
   @State profileReadout: string = '';
 
+  private kwModeLabel(mode: string): string {
+    if (mode === 'off') {
+      return '关闭';
+    }
+    if (mode === 'local') {
+      return '本地词表';
+    }
+    if (mode === 'device') {
+      return '端侧模型';
+    }
+    return '云端模型';
+  }
+
+  private kwModeHint(): string {
+    if (this.kwMode === 'off') {
+      return '不生成召回关键词：候选池只靠收藏/历史/榜单召回，最省但长尾少。';
+    }
+    if (this.kwMode === 'local') {
+      return '从「歌单名 / 榜单名 / 艺人名」里抽词，不联网、不花钱；词表来自上一轮召回。';
+    }
+    if (this.kwMode === 'device') {
+      return '用本机的小模型生成，不花云端 token，质量介于本地词表和云端之间。';
+    }
+    return '让云端模型根据画像生成 8 个左右的召回词：最贴口味，每次约 500 tokens（有 6 小时缓存）。';
+  }
+
   aboutToAppear(): void {
     const rs = RecommendSettings.getInstance();
     this.kwExpire = rs.isKwExpireEnabled();
@@ -236,7 +262,7 @@ export struct ProfileSettingsView {
     prompt += '\n\n请总结这个人的音乐口味，输出 8 个适合用来搜歌的中文关键词。\n';
     prompt += '要求：每个词 2 到 6 个字；不要出现歌名或歌手名；不要解释；用顿号分隔，只输出这一行词。';
     const startedAt: number = Date.now();
-    const text: string = await cloudChat(cfg, prompt);
+    const text: string = await cloudChat(cfg, prompt, '画像重算', '设置页手动重算');
     const words: string[] = parseKeywords(text);
     hilog.info(DOMAIN, 'ProfileSettings', '歌单分析：%{public}d 首样本，%{public}dms，得到 %{public}d 个词',
       sample.length, Date.now() - startedAt, words.length);
@@ -342,6 +368,11 @@ export struct ProfileSettingsView {
           }
           .width('100%')
           HintText({
+              text: '歌单 ID 就取分享链接里那串数字：'
+                + 'y.qq.com/n/ryqq/playlist/9812278204 里的 9812278204。'
+                + '也可以直接粘整条分享链接，会自动识别。',
+            })
+            HintText({
             text: '勾选后：等所有歌单都拉完，把合并去重后的样本（前 30 首）一次性发给云端模型，'
               + '让它总结 8 个「风格 / 场景」关键词。只调一次模型，不会每张歌单各调一次。'
               + '\n需先在「云端模型配置」填 Key；不勾选则只更新口味向量。',
@@ -370,7 +401,37 @@ export struct ProfileSettingsView {
         .borderRadius(R_CARD)
         .backgroundColor(C_CARD)
 
-        // ---- 用户画像描述 ----
+                  // ---- 召回关键词来源 ----
+          Column({ space: 8 }) {
+            Text('召回关键词来源')
+              .fontSize(15)
+              .fontColor(C_TEXT)
+              .width('100%')
+              .textAlign(TextAlign.Start)
+            Row({ space: 8 }) {
+              ForEach(['off', 'local', 'device', 'cloud'], (mode: string) => {
+                Text(this.kwModeLabel(mode))
+                  .fontSize(13)
+                  .fontColor(this.kwMode === mode ? Color.White : C_TEXT)
+                  .backgroundColor(this.kwMode === mode ? C_RED : C_BG)
+                  .borderRadius(14)
+                  .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                  .onClick(() => {
+                    this.kwMode = mode;
+                    RecommendSettings.getInstance().setAiKeywordMode(mode);
+                  })
+              }, (mode: string) => 'kwmode_' + mode)
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.Start)
+            HintText({ text: this.kwModeHint() })
+          }
+          .width(cardWidthOf(this.windowWidth))
+          .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+          .borderRadius(R_CARD)
+          .backgroundColor(C_CARD)
+
+// ---- 用户画像描述 ----
         Column({ space: 10 }) {
           Text('用户画像描述')
             .fontSize(15)

@@ -9,7 +9,7 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { LIBRARY_WORDS, resolveAlias } from './TagLibrary';
+import { ensureDimension, LIBRARY_WORDS, resolveAlias } from './TagLibrary';
 
 const FILE_NAME: string = 'song_tags.json';
 
@@ -27,6 +27,18 @@ export class TagAudit {
   fixable: number = 0;
   unknown: number = 0;
   /** 库外词 Top（`词×次数`） */
+  top: string[] = [];
+}
+
+/** 一个维度的统计 */
+export class TagDimStat {
+  /** 维度名（风格 / 情绪 / …；空维度记为「（无维度）」） */
+  dim: string = '';
+  /** 该维度下标签出现总次数 */
+  count: number = 0;
+  /** 不同词的数量 */
+  words: number = 0;
+  /** Top 词（`词×次数`） */
   top: string[] = [];
 }
 
@@ -232,6 +244,102 @@ export class TagStore {
       '校验：%{public}d 首 / %{public}d 标签｜库内 %{public}d｜可修 %{public}d｜库外 %{public}d｜Top %{public}s',
       out.songs, out.words, out.known, out.fixable, out.unknown, out.top.join('、'));
     return out;
+  }
+
+  /**
+   * 各维度的标签分布
+   *
+   * 用来回答「我这一库标签到底覆盖了哪些维度、每个维度主要是哪几个词」。
+   * 返回按数量倒序的维度列表，每个维度带 Top 词和占比。
+   */
+  dimensionStats(): TagDimStat[] {
+    const dimCount: Map<string, number> = new Map<string, number>();
+    const dimWords: Map<string, Map<string, number>> = new Map<string, Map<string, number>>();
+    let noDim: number = 0;
+    this.rows.forEach((row: TagRow) => {
+      for (const tag of row.tags) {
+        const cut: number = tag.indexOf(':');
+        const dim: string = cut > 0 ? tag.substring(0, cut) : '';
+        const word: string = cut > 0 ? tag.substring(cut + 1) : tag;
+        if (dim.length === 0) {
+          noDim += 1;
+          continue;
+        }
+        dimCount.set(dim, (dimCount.get(dim) ?? 0) + 1);
+        let words: Map<string, number> | undefined = dimWords.get(dim);
+        if (words === undefined) {
+          words = new Map<string, number>();
+          dimWords.set(dim, words);
+        }
+        words.set(word, (words.get(word) ?? 0) + 1);
+      }
+    });
+    const out: TagDimStat[] = [];
+    dimCount.forEach((count: number, dim: string) => {
+      const stat: TagDimStat = new TagDimStat();
+      stat.dim = dim;
+      stat.count = count;
+      const words: Map<string, number> | undefined = dimWords.get(dim);
+      if (words !== undefined) {
+        const list: string[] = [];
+        words.forEach((n: number, w: string) => {
+          list.push(`${w}×${n}`);
+        });
+        list.sort((a: string, b: string) => {
+          const na: number = Number(a.substring(a.lastIndexOf('×') + 1));
+          const nb: number = Number(b.substring(b.lastIndexOf('×') + 1));
+          return nb - na;
+        });
+        stat.words = words.size;
+        stat.top = list.slice(0, 8);
+      }
+      out.push(stat);
+    });
+    out.sort((a: TagDimStat, b: TagDimStat) => b.count - a.count);
+    if (noDim > 0) {
+      const stat: TagDimStat = new TagDimStat();
+      stat.dim = '（无维度）';
+      stat.count = noDim;
+      out.push(stat);
+    }
+    return out;
+  }
+
+  /**
+   * 给所有「裸词」标签补上维度前缀
+   *
+   * 模型返回的是 `流行` / `伤感` 这种裸词，占全库 69% —— 不影响匹配（匹配会去掉前缀），
+   * 但没法按维度统计/筛选，也看不出一个词属于哪一类。
+   *
+   * @returns 被改写的歌曲数
+   */
+  prefixAllDimensions(): number {
+    let fixed: number = 0;
+    this.rows.forEach((row: TagRow) => {
+      let changed: boolean = false;
+      const next: string[] = [];
+      const seen: Set<string> = new Set<string>();
+      for (const tag of row.tags) {
+        const withDim: string = ensureDimension(tag);
+        if (withDim !== tag) {
+          changed = true;
+        }
+        if (!seen.has(withDim)) {
+          seen.add(withDim);
+          next.push(withDim);
+        }
+      }
+      if (changed) {
+        row.tags = next;
+        row.at = Date.now();
+        fixed += 1;
+      }
+    });
+    if (fixed > 0) {
+      this.dirty = true;
+      this.saveNow();
+    }
+    return fixed;
   }
 
   /** 把能按别名修掉的标签就地改正，返回改了多首 */

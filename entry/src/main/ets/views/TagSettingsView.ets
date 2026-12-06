@@ -15,7 +15,7 @@ import { sharedHeartRadio } from '../core/heart/HeartRadio';
 import { RecommendSettings } from '../core/settings/RecommendSettings';
 import { TagService } from '../core/tag/TagService';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { TagAudit, TagStore } from '../core/tag/TagStore';
+import { TagAudit, TagDimStat, TagStore } from '../core/tag/TagStore';
 import { TagSync } from '../core/tag/TagSync';
 import { C_BG, C_CARD, C_RED, C_TEXT, C_TEXT_WEAK, R_CARD } from '../ui/Theme';
 import { cardWidthOf, K_WINDOW_WIDTH } from '../ui/Layout';
@@ -88,7 +88,9 @@ export struct TagSettingsView {
    */
   private auditTags(): void {
     const audit: TagAudit = TagStore.getInstance().audit();
+    // 先把能按别名修的修掉，再给裸词补维度前缀（顺序不能反：别名可能映射成别的词）
     const fixed: number = TagStore.getInstance().normalizeAll();
+    const prefixed: number = TagStore.getInstance().prefixAllDimensions();
     this.refreshCounts();
     const coverage: string = audit.words > 0
       ? (audit.known * 100 / audit.words).toFixed(2) + '%'
@@ -96,9 +98,29 @@ export struct TagSettingsView {
     this.status = `校验完成：${audit.songs} 首 / ${audit.words} 个标签`
       + `｜库内 ${audit.known}（${coverage}）`
       + `｜别名可修 ${audit.fixable}（已修 ${fixed} 首）`
+      + `｜补维度前缀 ${prefixed} 首`
       + `｜库外 ${audit.unknown}`
       + (audit.top.length > 0 ? `\n库外 Top：${audit.top.join('、')}` : '');
     hilog.info(0x0001, 'TagSettings', '校验完成：%{public}s', this.status);
+    hilog.info(0x0001, 'TagSettings', '补维度前缀：%{public}d 首', prefixed);
+    /*
+     * 维度分布：回答「这一库标签到底覆盖了哪些维度、每个维度主要是哪几个词」。
+     * 维度多但不均衡时，画像会被某一个维度主导（比如全是风格），值得看一眼。
+     */
+    const stats: TagDimStat[] = TagStore.getInstance().dimensionStats();
+    let total: number = 0;
+    for (const st of stats) {
+      total += st.count;
+    }
+    let dist: string = '';
+    for (const st of stats) {
+      const pct: string = total > 0 ? (st.count * 100 / total).toFixed(1) + '%' : '—';
+      dist += `\n· ${st.dim}：${st.count} 个（${pct}，${st.words} 种）`
+        + (st.top.length > 0 ? `\n    ${st.top.slice(0, 5).join('、')}` : '');
+      hilog.info(0x0001, 'TagSettings', '维度 %{public}s：%{public}d 个（%{public}s，%{public}d 种）Top %{public}s',
+        st.dim, st.count, pct, st.words, st.top.slice(0, 5).join('、'));
+    }
+    this.status += `\n\n各维度分布：${dist}`;
   }
 
   private runTaggingNow(): void {

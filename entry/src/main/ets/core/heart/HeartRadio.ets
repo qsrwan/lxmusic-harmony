@@ -40,6 +40,7 @@ import { HeartTrace } from './HeartTrace';
 import { HeartImpr } from './HeartImpr';
 import { TagService } from '../tag/TagService';
 import { TagStore } from '../tag/TagStore';
+import { LocalLibrary } from '../sync/LocalLibrary';
 import { TagMatcher } from '../tag/TagVocab';
 import { normalizeTag } from '../tag/TagLibrary';
 import { songKeyOf, songKeyOfItem } from './HeartIdentity';
@@ -324,6 +325,8 @@ export class HeartRadio {
   private poolOrder: SongItem[] = [];
   // ---------------------------------------------------------------- AI 推荐词
   /** 端侧模型生成的搜索词（画像 → 风格/场景/情绪），建池时优先用 */
+  /** 本轮为什么重新算关键词（写进云端请求记录） */
+  private aiReason: string = '';
   private aiWords: string[] = [];
   /** 上次生成时间：同一天内复用，避免每次补池都跑一遍模型 */
   private aiWordsAt: number = 0;
@@ -580,7 +583,8 @@ export class HeartRadio {
         RecommendSettings.getInstance().getProfileDesc());
       hilog.info(0x0001, 'HeartRadio', '画像自动重算：已听 %{public}d 首，请求云端…',
         settings.getImportedPlays());
-      const text: string = await cloudChat(config, prompt);
+      const text: string = await cloudChat(config, prompt, '画像重算',
+        `已听 ${settings.getImportedPlays()} 首 / 每 ${settings.getKwPeriodicDays() > 0 ? settings.getKwPeriodicDays() + ' 天' : settings.getKwAutoRefreshPlays() + ' 首'}`);
       const words: string[] = parseKeywords(text);
       if (words.length > 0) {
         settings.setImportedKeywordsWithStamp(words);
@@ -718,7 +722,8 @@ export class HeartRadio {
       config.model = settings.getAiCloudModel();
       hilog.info(0x0001, 'HeartRadio', '关键词（cloud）：请求 %{public}s（model=%{public}s）',
         config.baseUrl, config.model);
-      const text: string = await cloudChat(config, prompt);
+      const text: string = await cloudChat(config, prompt, '关键词',
+        this.aiReason.length > 0 ? this.aiReason : '关键词缓存过期');
       words = parseKeywords(text);
     } else {
       hilog.info(0x0001, 'HeartRadio', '关键词（device）：开始生成（艺人 %{public}d / 流派 %{public}d / 歌名 %{public}d）',
@@ -733,6 +738,14 @@ export class HeartRadio {
     }
     this.aiWords = words;
     this.aiWordsAt = Date.now();
+    /*
+     * 关键：cloud / device 这条路也要落盘。
+     *
+     * 之前只在 local 分支写了 setAiWords，云端生成完没存 —— 于是每次冷启动都
+     * 重新请求一次云端（prompt 200 字 + 回答 40 字，约 500 tokens），
+     * 用户「没点换新也看到云端请求」主要就是这里加每次启动的打标。
+     */
+    settings.setAiWords(words);
     hilog.info(0x0001, 'HeartRadio', '关键词（%{public}s）%{public}d 个（%{public}dms）：%{public}s',
       mode, words.length, Date.now() - startedAt, words.join('、'));
     return this.aiWords;
@@ -1573,6 +1586,21 @@ export class HeartRadio {
    *
    * 开关：设置 → 心动模式与画像 → 实验功能 →「收藏池随机插入」。
    */
+  /**
+   * 这首歌是否在「不喜欢的歌曲」名单里
+   *
+   * 名单来自「设置 → 同步 → 不喜欢的歌曲」（LocalLibrary，洛雪 name@singer 格式）。
+   * 匹配全部交给 LocalLibrary.isDisliked()：它已经处理大小写、trim、
+   * 「只填歌名」「只填歌手」两种残缺规则。
+   */
+  private isDislikedSong(song: SongItem): boolean {
+    try {
+      return LocalLibrary.getInstance().isDisliked(song.name, song.singer);
+    } catch (e) {
+      return false;
+    }
+  }
+
   private maybeMixLiked(cards: ExploreCard[]): ExploreCard[] {
     const settings: RecommendSettings = RecommendSettings.getInstance();
     if (!settings.isLikedPool() || cards.length < 3) {
@@ -1687,6 +1715,7 @@ export class HeartRadio {
     }
     const picks: HeartPick[] = this.engine.nextBatch(count, this.shownIds);
     const out: ExploreCard[] = [];
+    let dislikedDropped: number = 0;
     for (let i = 0; i < picks.length; i++) {
       const pick: HeartPick = picks[i];
       if (pick.item === null) {
@@ -1700,6 +1729,12 @@ export class HeartRadio {
       if (this.shownKeys.has(key)) {
         continue;
       }
+      // 播放列表最后一道关：不喜欢名单里的歌不进队列
+      // （池子清洗只在新建池时跑，缓存恢复/增量补池会绕过去，所以这里必须再挡一次）
+      if (this.isDislikedSong(song)) {
+        dislikedDropped += 1;
+        continue;
+      }
       this.shownIds.add(song.id);
       this.shownKeys.add(key);
       seenKeys.push(key);
@@ -1709,6 +1744,10 @@ export class HeartRadio {
       // 跨会话记住「这首歌推过了」：重新加载/重启之后它不会再被召回
       // 先按「临时」记账：真播了再升级成长期（见 played / completed）
       HeartSeen.getInstance().add(seenKeys, RecommendSettings.getInstance().getTempExcludeMs());
+    }
+    if (dislikedDropped > 0) {
+      hilog.info(0x0001, 'HeartRadio', '出歌时过滤不喜欢：挡掉 %{public}d 首（本批 %{public}d 首）',
+        dislikedDropped, out.length);
     }
     // 收藏池：按概率抽一首插进来（默认关）
     const mixed: ExploreCard[] = this.maybeMixLiked(out);

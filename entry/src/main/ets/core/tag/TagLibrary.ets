@@ -262,6 +262,51 @@ export function resolveAlias(word: string): string {
 }
 
 /**
+ * 裸词 → 所属维度
+ *
+ * 一个词可能出现在多个维度里（「纯音乐」既是风格也是语种），按下面的优先级取第一个：
+ *   风格 > 情绪 > 场景 > 主题 > 语种 > 版本 > 时长
+ * 这样「纯音乐」会归到风格（和打标里 `风格:纯音乐` 的口径一致）。
+ */
+const WORD_DIM_PRIORITY: string[] = ['风格', '情绪', '场景', '主题', '方言', '语种', '版本', '时长',
+  '年代', '演唱', '音色', '乐器', '强度', 'BGM', '地区'];
+
+let wordDimCache: Map<string, string> | null = null;
+
+function wordDimMap(): Map<string, string> {
+  if (wordDimCache !== null) {
+    return wordDimCache;
+  }
+  const map: Map<string, string> = new Map<string, string>();
+  for (const dim of WORD_DIM_PRIORITY) {
+    for (const entry of TAG_LIBRARY) {
+      if (entry.dim !== dim) {
+        continue;
+      }
+      if (!map.has(entry.word)) {
+        map.set(entry.word, dim);
+      }
+    }
+  }
+  wordDimCache = map;
+  return map;
+}
+
+/** 裸词属于哪个维度；查不到返回空串 */
+export function dimensionOfWord(word: string): string {
+  return wordDimMap().get(word) ?? '';
+}
+
+/** 给一个标签补维度前缀（已有前缀或不认识的词原样返回） */
+export function ensureDimension(tag: string): string {
+  if (tag.indexOf(':') > 0) {
+    return tag;
+  }
+  const dim: string = dimensionOfWord(tag);
+  return dim.length > 0 ? dim + ':' + tag : tag;
+}
+
+/**
  * 标签归一（统一入口）
  *
  * 顺序：库内直通 → 人工别名 → 运行时学到的别名 → 原样返回（不丢词、不瞎猜）。
