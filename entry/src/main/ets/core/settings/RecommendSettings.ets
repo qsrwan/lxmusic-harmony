@@ -156,6 +156,16 @@ interface RecommendSettingsData {
   seedUseChannels?: boolean;
   /** 种子模式：关键词歌单搜索（原歌单模式） */
   seedUsePlaylists?: boolean;
+  /** 每批同艺人上限开关 */
+  artistCapEnabled?: boolean;
+  /** 每批同一艺人最多几首（默认 2） */
+  artistCapPerBatch?: number;
+  /** 种子召回占比上限开关 */
+  seedShareEnabled?: boolean;
+  /** 种子召回占比（默认 40%） */
+  seedSharePercent?: number;
+  /** 种子模式里的反馈打折（默认开） */
+  seedFeedbackDiscount?: boolean;
   /** 实验：用歌词判语种（会覆盖模型/歌名判出的语种） */
   lyricLang?: boolean;
   /** 平台语种字段（QQ language，免费且准） */
@@ -290,6 +300,11 @@ export class RecommendSettings {
   private seedRadioEnabled: boolean = true;
   private seedUseChannels: boolean = true;
   private seedUsePlaylists: boolean = true;
+  private artistCapEnabled: boolean = true;
+  private artistCapPerBatch: number = 2;
+  private seedShareEnabled: boolean = true;
+  private seedSharePercent: number = 40;
+  private seedFeedbackDiscount: boolean = true;
   /** 歌词判语种（实验功能，默认开） */
   private lyricLang: boolean = true;
   /** 平台语种字段：默认开 */
@@ -405,6 +420,11 @@ export class RecommendSettings {
       seedRadioEnabled: this.seedRadioEnabled,
       seedUseChannels: this.seedUseChannels,
       seedUsePlaylists: this.seedUsePlaylists,
+      artistCapEnabled: this.artistCapEnabled,
+      artistCapPerBatch: this.artistCapPerBatch,
+      seedShareEnabled: this.seedShareEnabled,
+      seedSharePercent: this.seedSharePercent,
+      seedFeedbackDiscount: this.seedFeedbackDiscount,
       lyricLang: this.lyricLang,
       platformLang: this.platformLang,
       aiThinking: this.aiThinking,
@@ -553,6 +573,21 @@ export class RecommendSettings {
     }
     if (data.seedUsePlaylists !== undefined) {
       this.seedUsePlaylists = data.seedUsePlaylists;
+    }
+    if (data.artistCapEnabled !== undefined) {
+      this.artistCapEnabled = data.artistCapEnabled;
+    }
+    if (data.artistCapPerBatch !== undefined && data.artistCapPerBatch > 0) {
+      this.artistCapPerBatch = data.artistCapPerBatch;
+    }
+    if (data.seedShareEnabled !== undefined) {
+      this.seedShareEnabled = data.seedShareEnabled;
+    }
+    if (data.seedSharePercent !== undefined && data.seedSharePercent > 0) {
+      this.seedSharePercent = data.seedSharePercent;
+    }
+    if (data.seedFeedbackDiscount !== undefined) {
+      this.seedFeedbackDiscount = data.seedFeedbackDiscount;
     }
     if (data.lyricLang !== undefined) {
       this.lyricLang = data.lyricLang;
@@ -1468,6 +1503,74 @@ export class RecommendSettings {
     }
     this.seedUsePlaylists = on;
     AppStorage.setOrCreate('recommend_seed_playlists', on);
+    this.write();
+  }
+
+  /** 每批同艺人上限 */
+  isArtistCapEnabled(): boolean {
+    return this.artistCapEnabled;
+  }
+
+  setArtistCapEnabled(on: boolean): void {
+    if (on === this.artistCapEnabled) {
+      return;
+    }
+    this.artistCapEnabled = on;
+    AppStorage.setOrCreate('recommend_artist_cap', on);
+    this.write();
+  }
+
+  getArtistCapPerBatch(): number {
+    return this.artistCapPerBatch;
+  }
+
+  setArtistCapPerBatch(n: number): void {
+    if (n <= 0 || n === this.artistCapPerBatch) {
+      return;
+    }
+    this.artistCapPerBatch = n;
+    AppStorage.setOrCreate('recommend_artist_cap_n', n);
+    this.write();
+  }
+
+  /** 种子召回占比上限 */
+  isSeedShareEnabled(): boolean {
+    return this.seedShareEnabled;
+  }
+
+  setSeedShareEnabled(on: boolean): void {
+    if (on === this.seedShareEnabled) {
+      return;
+    }
+    this.seedShareEnabled = on;
+    AppStorage.setOrCreate('recommend_seed_share', on);
+    this.write();
+  }
+
+  getSeedSharePercent(): number {
+    return this.seedSharePercent;
+  }
+
+  setSeedSharePercent(p: number): void {
+    if (p <= 0 || p === this.seedSharePercent) {
+      return;
+    }
+    this.seedSharePercent = p;
+    AppStorage.setOrCreate('recommend_seed_share_pct', p);
+    this.write();
+  }
+
+  /** 种子模式的反馈打折 */
+  isSeedFeedbackDiscount(): boolean {
+    return this.seedFeedbackDiscount;
+  }
+
+  setSeedFeedbackDiscount(on: boolean): void {
+    if (on === this.seedFeedbackDiscount) {
+      return;
+    }
+    this.seedFeedbackDiscount = on;
+    AppStorage.setOrCreate('recommend_seed_fb', on);
     this.write();
   }
 

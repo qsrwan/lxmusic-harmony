@@ -46,6 +46,11 @@ export struct PoolSettingsView {
   @StorageLink('recommend_seed_channels') seedChannels: boolean = true;
   /** 种子模式：歌单搜索通道 */
   @StorageLink('recommend_seed_playlists') seedPlaylists: boolean = true;
+  @StorageLink('recommend_artist_cap') artistCap: boolean = true;
+  @StorageLink('recommend_artist_cap_n') artistCapN: number = 2;
+  @StorageLink('recommend_seed_share') seedShare: boolean = true;
+  @StorageLink('recommend_seed_share_pct') seedSharePct: number = 40;
+  @StorageLink('recommend_seed_fb') seedFb: boolean = true;
 
   @State busy: boolean = false;
   @State message: string = '';
@@ -451,6 +456,75 @@ export struct PoolSettingsView {
               + '两个都开（默认）：两条路一起召回，候选最宽（实测一首种子约 200~400 首）。\n'
               + '只开单曲/歌手：更贴「这个人 / 这类气质」。\n'
               + '只开歌单：回到原来的歌单聚合思路。',
+          })
+          Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
+          ToggleSetting({
+            label: '同艺人限量（防一屏同一个人）',
+            value: this.artistCap,
+            onPick: (next: boolean) => {
+              this.artistCap = next;
+              RecommendSettings.getInstance().setArtistCapEnabled(next);
+            },
+          })
+          Row({ space: 8 }) {
+            ForEach([1, 2, 3], (n: number) => {
+              Text(`每批 ${n} 首`)
+                .fontSize(12.5)
+                .fontColor(this.artistCapN === n ? Color.White : C_TEXT)
+                .backgroundColor(this.artistCapN === n ? C_RED : C_BG)
+                .borderRadius(14)
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .onClick(() => {
+                  this.artistCapN = n;
+                  RecommendSettings.getInstance().setArtistCapPerBatch(n);
+                })
+            }, (n: number) => 'ac_' + n + '_' + this.artistCapN)
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Start)
+          HintText({
+            text: '开（默认）：一批 20 首里，同一位歌手最多 2 首。\n'
+              + '以歌找歌很容易把一个人的歌全捞进来（实测同歌手能占 25%），不限量一屏会像「只推一个人」。',
+          })
+          ToggleSetting({
+            label: '种子召回占比上限',
+            value: this.seedShare,
+            onPick: (next: boolean) => {
+              this.seedShare = next;
+              RecommendSettings.getInstance().setSeedShareEnabled(next);
+            },
+          })
+          Row({ space: 8 }) {
+            ForEach([30, 40, 50], (p: number) => {
+              Text(`${p}%`)
+                .fontSize(12.5)
+                .fontColor(this.seedSharePct === p ? Color.White : C_TEXT)
+                .backgroundColor(this.seedSharePct === p ? C_RED : C_BG)
+                .borderRadius(14)
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .onClick(() => {
+                  this.seedSharePct = p;
+                  RecommendSettings.getInstance().setSeedSharePercent(p);
+                })
+            }, (p: number) => 'ss_' + p + '_' + this.seedSharePct)
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Start)
+          HintText({
+            text: '开（默认 40%）：以歌找歌时，种子方向最多占池子 40%，剩下从**上一版池子**随机补。\n'
+              + '不设上限的话，整池都来自「这一首歌的气质」，连着用几周口味会越来越窄。',
+          })
+          ToggleSetting({
+            label: '种子模式的反馈打折',
+            value: this.seedFb,
+            onPick: (next: boolean) => {
+              this.seedFb = next;
+              RecommendSettings.getInstance().setSeedFeedbackDiscount(next);
+            },
+          })
+          HintText({
+            text: '开（默认）：在「以歌找歌」建的池子里产生的喜欢/完播，画像权重 ×0.5（6 小时内有效）。\n'
+              + '理由：这是尝鲜，不是长期口味 —— 不折扣的话，一次「来点电音」就能把画像拽过去。',
           })
           Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
           ToggleSetting({
