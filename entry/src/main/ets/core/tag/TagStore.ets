@@ -144,6 +144,16 @@ export class TagStore {
     return this.rows.size;
   }
 
+  /** 这条标签是谁打的（rule / llm / lyric / ''）；宽松匹配，查不到返回空串 */
+  srcOf(name: string, singer: string): string {
+    const primary: string | undefined = this.looseIndex.get(this.keyLoose(name, singer));
+    if (primary === undefined) {
+      return '';
+    }
+    const row: TagRow | undefined = this.rows.get(primary);
+    return row === undefined ? '' : row.src;
+  }
+
   // ---------------------------------------------------------- 网盘备份（整库）
 
   /**
