@@ -81,8 +81,15 @@ export class TagService {
   }
 
   private running: boolean = false;
-  /** 上次打标结束时间（节流用） */
-  private lastFinishedAt: number = 0;
+  /**
+   * 上次打标结束时间（节流用）
+   *
+   * 持久化在设置里：之前只存内存，**每次冷启动都会归零 → 节流失效**，
+   * 于是「打开 App」就等于「又打一轮标」，用户没点换新也会看到云端请求。
+   */
+  private lastFinishedAt: number = RecommendSettings.getInstance().getTagLastRunAt();
+  /** 本轮打标的原因（写进云端请求记录） */
+  private tagReason: string = '自动';
   private lastMsg: string = '';
   private lastCount: number = 0;
   private lastMs: number = 0;
@@ -208,6 +215,7 @@ export class TagService {
           }
         }
       }
+      this.tagReason = `池子 ${items.length} 首，缺风格/情绪 ${pending.length} 首`;
       hilog.info(DOMAIN, TAG, '初筛：池子 %{public}d 首，规则标注 %{public}d，送模型 %{public}d',
         items.length, ruleHits, pending.length);
       if (pending.length === 0) {
@@ -295,6 +303,7 @@ export class TagService {
     } finally {
       this.running = false;
       this.lastFinishedAt = Date.now();
+      RecommendSettings.getInstance().setTagLastRunAt(this.lastFinishedAt);
     }
   }
 
@@ -359,7 +368,7 @@ export class TagService {
         + '要求：含义真的接近才映射；不接近就输出空串。只输出 JSON 对象，不要解释：\n'
         + '{"原词":"标准词"}';
     try {
-      const text: string = await cloudChat(cfg, prompt);
+      const text: string = await cloudChat(cfg, prompt, '库外归一', `库外词 ${batch.length} 个`);
       const start: number = text.indexOf('{');
       const end: number = text.lastIndexOf('}');
       if (start < 0 || end <= start) {
@@ -522,7 +531,7 @@ export class TagService {
     const prompt: string = this.buildTagPrompt(want) + '\n歌曲列表：\n' + lines.join('\n');
     let text: string = '';
     try {
-      text = await cloudChat(cfg, prompt);
+      text = await cloudChat(cfg, prompt, '打标', this.tagReason);
     } catch (e) {
       hilog.warn(DOMAIN, TAG, '请求失败：%{public}s', String(e));
       return [];

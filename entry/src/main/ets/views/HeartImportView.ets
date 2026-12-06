@@ -274,7 +274,7 @@ export struct HeartImportView {
     prompt += '\n\n请总结这个人的音乐口味，输出 8 个适合用来搜歌的中文关键词。\n';
     prompt += '要求：每个词 2 到 6 个字；不要出现歌名或歌手名；不要解释；用顿号分隔，只输出这一行词。';
     const startedAt: number = Date.now();
-    const text: string = await cloudChat(cfg, prompt);
+    const text: string = await cloudChat(cfg, prompt, '导入分析', '手动「建立用户画像」');
     const words: string[] = parseKeywords(text);
     hilog.info(0x0001, 'HeartImport', '歌单分析：%{public}d 首样本，%{public}dms，得到 %{public}d 个词',
       sample.length, Date.now() - startedAt, words.length);
@@ -330,28 +330,6 @@ export struct HeartImportView {
           .borderRadius(R_CARD)
           .backgroundColor(C_CARD)
 
-          // ---- 说明 ----
-          Column({ space: 8 }) {
-            Button('使用说明（探索页怎么用）›')
-              .width('100%')
-              .height(44)
-              .fontSize(14)
-              .fontColor(C_TEXT)
-              .backgroundColor(C_BG)
-              .borderRadius(10)
-              .onClick(() => {
-                this.onNavigate('explore_intro');
-              })
-            HintText({
-              text: '每个按钮做什么、推荐怎么算、什么时候自动补歌、想改去哪里 —— 都在这一页里。',
-            })
-          }
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-          .borderRadius(R_CARD)
-          .backgroundColor(C_CARD)
-
-
           // ---- 画像与关键词（下级页）----
           Column({ space: 8 }) {
             Button('画像与关键词（歌单导入 / 更新策略 / 云端模型）›')
@@ -396,229 +374,58 @@ export struct HeartImportView {
           .borderRadius(R_CARD)
           .backgroundColor(C_CARD)
 
-          // ---- 候选池维护（手动卸载 / 重新加载）----
-          Column({ space: 10 }) {
-            Text('候选池')
-              .fontSize(13)
-              .fontColor(C_TEXT_WEAK)
+          // ---- 候选池（下级页：大小 / 冷却 / 原唱 / 收藏开关 / 维护）----
+          Column({ space: 8 }) {
+            Button('候选池 ›')
               .width('100%')
-              .textAlign(TextAlign.Start)
-            Row({ space: 10 }) {
-              Button(this.busy ? '处理中…' : '卸载候选池')
-                .layoutWeight(1)
-                .height(40)
-                .fontSize(14)
-                .fontColor(C_TEXT)
-                .backgroundColor(C_BG)
-                .borderRadius(10)
-                .enabled(!this.busy)
-                .onClick(() => {
-                  sharedHeartRadio().unloadPool();
-                  this.message = '候选池已卸载（画像保留）。点「重新加载」可立即重建。';
-                })
-              Button('重新加载')
-                .layoutWeight(1)
-                .height(40)
-                .fontSize(14)
-                .fontColor(Color.White)
-                .backgroundColor(C_RED)
-                .borderRadius(10)
-                .enabled(!this.busy)
-                .onClick(() => {
-                  void this.reloadPool();
-                })
-            }
-            .width('100%')
-            if (this.message.length > 0) {
-              Text(this.message)
-                .fontSize(12)
-                .fontColor(C_TEXT)
-                .width('100%')
-                .textAlign(TextAlign.Start)
-            }
+              .height(44)
+              .fontSize(14)
+              .fontColor(C_TEXT)
+              .backgroundColor(C_BG)
+              .borderRadius(10)
+              .onClick(() => {
+                this.onNavigate('pool_settings');
+              })
             HintText({
-              text: '「卸载」只清候选歌单，不动口味画像；「重新加载」重新从榜单 / 歌单 / 账号推荐召回一批。',
+              text: '候选池大小、挑到没听 / 听过多久再出现、原唱优先、收藏的歌打散与随机插入、'
+                + '手动卸载/重新加载 —— 都在这一页。',
             })
           }
-          .width('100%')
+          .width(cardWidthOf(this.windowWidth))
           .padding({ left: 16, right: 16, top: 14, bottom: 14 })
           .borderRadius(R_CARD)
           .backgroundColor(C_CARD)
 
-
-            HintText({
-              text: '歌单 ID 取分享链接里那串数字，例如 '
-                + 'y.qq.com/n/ryqq/playlist/9812278204 里的 9812278204。'
-                + '留空不会导入任何东西（没有默认歌单）。'
-                + '导入只是往口味画像里加一层偏好，之后在探索页真实听、真实划，仍会继续修正它。',
-            })
-
-            // ---- 实验功能 ----
-            Column({ space: 8 }) {
-              // 「刷歌」栏目已固定显示（原来的开关去掉了：默认就是要看）
-              Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
-              Text('召回关键词来源')
-                .fontSize(15)
-                .fontColor(C_TEXT)
-                .width('100%')
-                .textAlign(TextAlign.Start)
-              Row({ space: 8 }) {
-                ForEach(['off', 'local', 'device', 'cloud'], (mode: string) => {
-                  Text(this.modeLabel(mode))
-                    .fontSize(13)
-                    .fontColor(this.kwMode === mode ? Color.White : C_TEXT)
-                    .backgroundColor(this.kwMode === mode ? C_RED : C_BG)
-                    .borderRadius(14)
-                    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                    .onClick(() => {
-                      this.kwMode = mode;
-                      RecommendSettings.getInstance().setAiKeywordMode(mode);
-                    })
-                }, (mode: string) => 'kwmode_' + mode)
-              }
-              .width('100%')
-              .justifyContent(FlexAlign.Start)
-              HintText({ text: this.modeHint() })
-              Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
-              Text('「挑了没听」多久不再出现')
-                .fontSize(15)
-                .fontColor(C_TEXT)
-                .width('100%')
-                .textAlign(TextAlign.Start)
-              Row({ space: 8 }) {
-                ForEach(TEMP_EXCLUDE_CHOICES, (hours: number) => {
-                  Text(this.hoursLabel(hours))
-                    .fontSize(13)
-                    .fontColor(this.tempExcludeHours === hours ? Color.White : C_TEXT)
-                    .backgroundColor(this.tempExcludeHours === hours ? C_RED : C_BG)
-                    .borderRadius(14)
-                    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                    .onClick(() => {
-                      this.tempExcludeHours = hours;
-                      RecommendSettings.getInstance().setTempExcludeHours(hours);
-                    })
-                }, (hours: number) => 'temph_' + hours)
-              }
-              .width('100%')
-              .justifyContent(FlexAlign.Start)
-              HintText({
-                text: '心动模式一次会挑出一屏歌：**没听**的进临时排除池，这段时间内不再出现在播放列表；'
-                  + '**听了**的升级成长期排除；点了**喜欢**的会从排除池里拿出来，之后还能再被推荐。',
-              })
-              Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
-              Text('听过的歌多久再出现')
-                .fontSize(15)
-                .fontColor(C_TEXT)
-                .width('100%')
-                .textAlign(TextAlign.Start)
-              Row({ space: 8 }) {
-                ForEach(TEMP_EXCLUDE_CHOICES, (hours: number) => {
-                  Text(this.hoursLabel(hours))
-                    .fontSize(13)
-                    .fontColor(this.playedCooldownHours === hours ? Color.White : C_TEXT)
-                    .backgroundColor(this.playedCooldownHours === hours ? C_RED : C_BG)
-                    .borderRadius(14)
-                    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                    .onClick(() => {
-                      this.playedCooldownHours = hours;
-                      RecommendSettings.getInstance().setPlayedCooldownHours(hours);
-                    })
-                }, (hours: number) => 'playedh_' + hours)
-              }
-              .width('100%')
-              .justifyContent(FlexAlign.Start)
-              HintText({
-                text: '听过的歌**不是永久排除**：冷却这段时间内不再出现在播放列表，'
-                  + '冷却结束会回到候选池，并带一点点加权（+0.12/1，只让它稍微靠前，不会反复推同一批）。',
-              })
-              Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
-              // ---- 候选池大小 ----
-              Row({ space: 10 }) {
-                Text('候选池大小')
-                  .fontSize(15)
-                  .fontColor(C_TEXT)
-                  .layoutWeight(1)
-                  .textAlign(TextAlign.Start)
-                Button('−')
-                  .width(36)
-                  .height(32)
-                  .fontSize(18)
-                  .fontColor(C_TEXT)
-                  .backgroundColor(C_BG)
-                  .borderRadius(8)
-                  .enabled(this.poolLimit > HEART_POOL_MIN)
-                  .onClick(() => {
-                    this.poolLimit = RecommendSettings.clampPool(this.poolLimit - HEART_POOL_STEP);
-                    RecommendSettings.getInstance().setPoolLimit(this.poolLimit);
-                  })
-                Text(this.poolLimit + ' 首')
-                  .fontSize(14)
-                  .fontColor(C_TEXT)
-                  .width(78)
-                  .textAlign(TextAlign.Center)
-                Button('+')
-                  .width(36)
-                  .height(32)
-                  .fontSize(18)
-                  .fontColor(C_TEXT)
-                  .backgroundColor(C_BG)
-                  .borderRadius(8)
-                  .enabled(this.poolLimit < HEART_POOL_MAX)
-                  .onClick(() => {
-                    this.poolLimit = RecommendSettings.clampPool(this.poolLimit + HEART_POOL_STEP);
-                    RecommendSettings.getInstance().setPoolLimit(this.poolLimit);
-                  })
-              }
-              .width('100%')
-              .height(44)
-              HintText({
-                text: '候选池越大召回越宽（长尾越多），但首次建池更慢、内存占用更高。'
-                  + '默认 3000 首，范围 ' + HEART_POOL_MIN + '~' + HEART_POOL_MAX + '，按 ' + HEART_POOL_STEP + ' 一档。下一次建池生效。',
-              })
-              Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
-              ToggleSetting({
-                label: '原唱优先（实验）',
-                value: this.preferOriginal,
-                onPick: (next: boolean) => {
-                  this.preferOriginal = next;
-                  RecommendSettings.getInstance().setPreferOriginal(next);
-                },
-              })
-              HintText({
-                text: '开启后：同名歌曲优先保留原唱，翻唱 / Live / 伴奏 / 片段在推荐里降权；'
-                  + '关掉则所有版本平等竞争。改动在心动模式下一次刷新候选池时生效。',
-              })
-            }
-            .width('100%')
-            .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-            .borderRadius(R_CARD)
-            .backgroundColor(C_CARD)
-
-          // ---- 收藏的两项独立开关 ----
+          // ---- 帮助：使用说明 + 云端请求记录（放最下面，不挡主线设置）----
           Column({ space: 8 }) {
-            ToggleSetting({
-              label: '收藏的歌均匀打散',
-              value: this.likedSpread,
-              onPick: (next: boolean) => {
-                this.likedSpread = next;
-                RecommendSettings.getInstance().setLikedSpread(next);
-              },
-            })
+            Text('帮助')
+              .fontSize(15)
+              .fontColor(C_TEXT)
+              .width('100%')
+              .textAlign(TextAlign.Start)
+            Button('使用说明（探索页怎么用）›')
+              .width('100%')
+              .height(42)
+              .fontSize(13.5)
+              .fontColor(C_TEXT)
+              .backgroundColor(C_BG)
+              .borderRadius(10)
+              .onClick(() => {
+                this.onNavigate('explore_intro');
+              })
+            Button('云端请求记录 ›')
+              .width('100%')
+              .height(42)
+              .fontSize(13.5)
+              .fontColor(C_TEXT)
+              .backgroundColor(C_BG)
+              .borderRadius(10)
+              .onClick(() => {
+                this.onNavigate('cloud_log');
+              })
             HintText({
-              text: '开：收藏过的歌在这一批里均匀隔开，不会连着出现三四首。\n'
-                + '关：按打分正常排（亲和 + 收藏标记会让收藏的歌占优，可能挤在一起）。',
-            })
-            ToggleSetting({
-              label: '收藏池随机插入（约 20% 概率）',
-              value: this.likedPool,
-              onPick: (next: boolean) => {
-                this.likedPool = next;
-                RecommendSettings.getInstance().setLikedPool(next);
-              },
-            })
-            HintText({
-              text: '开：每批有 20% 概率从收藏里随机抽一首插进来 —— 不是每批都加。\n'
-                + '关：收藏的歌只按正常召回进候选池。',
+              text: '使用说明：每个按钮做什么、推荐怎么算、想改去哪里。\n'
+                + '云端请求记录：每次调用云端的时间、原因（为什么发）、请求与回答正文 —— 查 token 去向用。',
             })
           }
           .width('100%')

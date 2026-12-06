@@ -36,6 +36,9 @@ import { ProfileSettingsView } from '../views/ProfileSettingsView';
 import { ExploreIntroView } from '../views/ExploreIntroView';
 import { TagSettingsView } from '../views/TagSettingsView';
 import { TagDimsView } from '../views/TagDimsView';
+import { CloudLogView } from '../views/CloudLogView';
+import { CloudLogDetailView } from '../views/CloudLogDetailView';
+import { PoolSettingsView } from '../views/PoolSettingsView';
 import { I_BOOK, I_BOOK_FILL, I_CHEVRON_DOWN, I_CLOSE, I_ECHO, I_ECHO_FILL, I_EXPLORE, I_EXPLORE_FILL,
   I_HOME, I_HOME_FILL, I_IDENTIFY, I_PERSON, I_PERSON_FILL, I_SEARCH, I_SELECT_ALL, IconGlyph } from '../ui/Icons';
 import { MiniBarView } from '../views/MiniBar';
@@ -112,6 +115,12 @@ const PAGE_EXPLORE_INTRO: string = 'explore_intro';
 const PAGE_TAG_SETTINGS: string = 'tag_settings';
 /** 标签维度说明 */
 const PAGE_TAG_DIMS: string = 'tag_dims';
+/** 云端请求记录 */
+const PAGE_CLOUD_LOG: string = 'cloud_log';
+/** 云端请求详情 */
+const PAGE_CLOUD_LOG_DETAIL: string = 'cloud_log_detail';
+/** 候选池设置 */
+const PAGE_POOL_SETTINGS: string = 'pool_settings';
 /** 在线歌单 / 在线榜单详情 */
 const PAGE_ONLINE: string = 'online';
 /** WebDAV 云端音乐设置（服务器地址 / 账号密码 / 曲库管理） */
@@ -1384,6 +1393,18 @@ struct Index {
       this.go(PAGE_TAG_DIMS);
       return;
     }
+    if (action === 'cloud_log') {
+      this.go(PAGE_CLOUD_LOG);
+      return;
+    }
+    if (action === 'cloud_log_detail') {
+      this.go(PAGE_CLOUD_LOG_DETAIL);
+      return;
+    }
+    if (action === 'pool_settings') {
+      this.go(PAGE_POOL_SETTINGS);
+      return;
+    }
     if (action === 'webdav') {
       this.go(PAGE_WEBDAV);
       return;
@@ -1808,6 +1829,36 @@ struct Index {
         }
       }
       .titleBar(this.titleBarOptions('标签维度'))
+
+    } else if (name === PAGE_CLOUD_LOG) {
+      HdsNavDestination() {
+        WidePane({ fadeTop: HDS_TITLE_BAR_HEIGHT + this.topInset + 10 }) {
+          CloudLogView({
+            bottomInset: this.bottomInset,
+            topInset: HDS_TITLE_BAR_HEIGHT + this.topInset,
+            onNavigate: (action: string) => {
+              this.onSettingAction(action);
+            },
+          })
+        }
+      }
+      .titleBar(this.titleBarOptions('云端请求记录'))
+
+    } else if (name === PAGE_CLOUD_LOG_DETAIL) {
+      HdsNavDestination() {
+        WidePane({ fadeTop: HDS_TITLE_BAR_HEIGHT + this.topInset + 10 }) {
+          CloudLogDetailView({ bottomInset: this.bottomInset, topInset: HDS_TITLE_BAR_HEIGHT + this.topInset })
+        }
+      }
+      .titleBar(this.titleBarOptions('请求详情'))
+
+    } else if (name === PAGE_POOL_SETTINGS) {
+      HdsNavDestination() {
+        WidePane({ fadeTop: HDS_TITLE_BAR_HEIGHT + this.topInset + 10 }) {
+          PoolSettingsView({ bottomInset: this.bottomInset, topInset: HDS_TITLE_BAR_HEIGHT + this.topInset })
+        }
+      }
+      .titleBar(this.titleBarOptions('候选池'))
 } else if (name === PAGE_WEBDAV) {
       HdsNavDestination() {
         WidePane({ fadeTop: HDS_TITLE_BAR_HEIGHT + this.topInset + 10 }) {

@@ -13,6 +13,7 @@ import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RecommendSettings } from '../settings/RecommendSettings';
+import { CloudLog } from './CloudLog';
 
 const DOMAIN: number = 0x0001;
 const TAG: string = 'CloudKeywords';
@@ -71,10 +72,12 @@ function readContent(text: string): string {
  * @param prompt 提示词（与端侧共用 buildKeywordPrompt 拼出来的那段）
  * @returns 模型原文；失败返回空串
  */
-export async function cloudChat(config: CloudKeywordConfig, prompt: string): Promise<string> {
+export async function cloudChat(config: CloudKeywordConfig, prompt: string, source: string = '未标注', reason: string = ''): Promise<string> {
   const base: string = config.baseUrl.trim().replace(/\/+$/, '');
   if (base.length === 0 || config.apiKey.trim().length === 0) {
     hilog.warn(DOMAIN, TAG, 'base_url 或 api_key 为空，跳过云端');
+    CloudLog.getInstance().record(source, reason + '（未配置 key，未发出）', config.model,
+      prompt.length, 0, 0, false, '未配置 key');
     return '';
   }
   const url: string = base + '/chat/completions';
@@ -123,15 +126,20 @@ export async function cloudChat(config: CloudKeywordConfig, prompt: string): Pro
       resp.responseCode, Date.now() - startedAt, body.length);
     if (resp.responseCode !== 200) {
       hilog.warn(DOMAIN, TAG, '云端返回非 200：%{public}s', body.substring(0, 200));
+      CloudLog.getInstance().record(source, reason, config.model, prompt.length, 0,
+        Date.now() - startedAt, false, 'HTTP ' + resp.responseCode, prompt, body.substring(0, 500));
       return '';
     }
     const content: string = readContent(body);
     hilog.info(DOMAIN, TAG, '关键词返回：prompt %{public}d 字 → 回答 %{public}d 字',
       prompt.length, content.length);
+    CloudLog.getInstance().record(source, reason, config.model, prompt.length, content.length,
+      Date.now() - startedAt, true, '', prompt, content);
     return content;
   } catch (err) {
     const e: BusinessError = err as BusinessError;
     hilog.warn(DOMAIN, TAG, '请求失败：%{public}s', e.message);
+    CloudLog.getInstance().record(source, reason, config.model, prompt.length, 0, 0, false, e.message, prompt, '');
     return '';
   } finally {
     request.destroy();

@@ -148,6 +148,8 @@ interface RecommendSettingsData {
   aiWordsAt?: number;
   /** 两次打标的最小间隔（秒） */
   tagIntervalSec?: number;
+  /** 上次打标结束时间（跨进程持久化，防止每次冷启动都打一遍） */
+  tagLastRunAt?: number;
   /** 用户自己写的画像描述（可选，会带进云端关键词提示词） */
   profileDesc?: string;
   importedAt?: number;
@@ -262,6 +264,7 @@ export class RecommendSettings {
   private aiWordsAt: number = 0;
   /** 打标最短间隔（秒），默认 180 */
   private tagIntervalSec: number = 180;
+  private tagLastRunAt: number = 0;
   /** 自定义画像描述：用户手写「我喜欢什么」，为空时只用行为数据 */
   private profileDesc: string = '';
   /** 什么时候建立的（A 的有效期从这一刻算） */
@@ -356,6 +359,7 @@ export class RecommendSettings {
       aiWordsText: this.aiWordsText,
       aiWordsAt: this.aiWordsAt,
       tagIntervalSec: this.tagIntervalSec,
+      tagLastRunAt: this.tagLastRunAt,
       profileDesc: this.profileDesc,
       importedAt: this.importedAt,
       importedUsed: this.importedUsed,
@@ -482,6 +486,9 @@ export class RecommendSettings {
     }
     if (data.tagIntervalSec !== undefined && data.tagIntervalSec > 0) {
       this.tagIntervalSec = data.tagIntervalSec;
+    }
+    if (data.tagLastRunAt !== undefined) {
+      this.tagLastRunAt = data.tagLastRunAt;
     }
     if (data.profileDesc !== undefined) {
       this.profileDesc = data.profileDesc;
@@ -1166,6 +1173,16 @@ export class RecommendSettings {
     }
     this.tagIntervalSec = value;
     AppStorage.setOrCreate('recommend_tag_interval', value);
+    this.write();
+  }
+
+  /** 上次打标结束时间（0 表示没打过） */
+  getTagLastRunAt(): number {
+    return this.tagLastRunAt;
+  }
+
+  setTagLastRunAt(at: number): void {
+    this.tagLastRunAt = at;
     this.write();
   }
 
