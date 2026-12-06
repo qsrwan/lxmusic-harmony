@@ -193,9 +193,21 @@ export class TagService {
 
       // 第三步：挑出「还缺风格/情绪」的，送去问模型（有上限，防一次烧穿）
       const seenKeys: Set<string> = new Set<string>();
+      let skippedAsked: number = 0;
       for (const item of items) {
         // 宽松查表：标签是按归一 key 存的，歌名差个括号/空格就会 miss → 每轮重复打标
         const tags: string[] = store.getLoose(item.name, item.singer);
+        /*
+         * 只有「客观标签」的歌会被反复送模型 —— 但模型可能也只给出客观词（比如
+         * 只判了纯音乐），于是下一轮又被当成「缺风格/情绪」再问一次，无限循环。
+         * 实测：同一批 68 首在 26 分钟里被问了 5 次，prompt 完全一样。
+         *
+         * 所以：已经由模型打过（src=llm）的歌不再重复送，哪怕它仍然只有客观标签。
+         */
+        if (tags.length > 0 && objectiveOnly(tags) && store.srcOf(item.name, item.singer) === 'llm') {
+          skippedAsked += 1;
+          continue;
+        }
         if (tags.length === 0 || objectiveOnly(tags)) {
           const key: string = songKeyOfItem(item);
           if (seenKeys.has(key)) {
@@ -216,8 +228,8 @@ export class TagService {
         }
       }
       this.tagReason = `池子 ${items.length} 首，缺风格/情绪 ${pending.length} 首`;
-      hilog.info(DOMAIN, TAG, '初筛：池子 %{public}d 首，规则标注 %{public}d，送模型 %{public}d',
-        items.length, ruleHits, pending.length);
+      hilog.info(DOMAIN, TAG, '初筛：池子 %{public}d 首，规则标注 %{public}d，送模型 %{public}d（已问过跳过 %{public}d）',
+        items.length, ruleHits, pending.length, skippedAsked);
       if (pending.length === 0) {
         return;
       }
