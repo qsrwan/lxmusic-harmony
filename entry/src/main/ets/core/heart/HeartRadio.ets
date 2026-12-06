@@ -13,7 +13,10 @@
  */
 
 import { LxPlayer } from '../player/LxPlayer';
-import { PlaySession, SongItem } from '../player/PlaySession';
+import { PlaySession, SongItem, songFromSearch } from '../player/PlaySession';
+import { searchMusic } from '../music/MusicSearch';
+import { searchPlaylistsAll } from '../music/PlaylistSearch';
+import { getPlaylistDetailAll, LxListDetail } from '../music/MusicList';
 import { LocalMusic } from '../local/LocalMusic';
 import { ListenLog, ListenRecord, ListenSong } from '../history/ListenLog';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -620,7 +623,10 @@ export class HeartRadio {
     this.aiRefreshing = true;
     try {
       const prompt: string = buildKeywordPrompt(this.topArtists(6), this.topGenres(5), this.topTitles(10),
-        RecommendSettings.getInstance().getProfileDesc(), this.recentTagSummary(100));
+        RecommendSettings.getInstance().getProfileDesc(),
+        this.recentTagSummary(RecommendSettings.getInstance().getKwRecentWindow()),
+        RecommendSettings.getInstance().isKwDualWindow() ? this.longTermTagSummary(10) : [],
+        RecommendSettings.getInstance().getKwRecentWindow());
       hilog.info(0x0001, 'HeartRadio', '画像自动重算：已听 %{public}d 首，请求云端…',
         settings.getImportedPlays());
       const text: string = await cloudChat(config, prompt, '画像重算',
@@ -752,7 +758,10 @@ export class HeartRadio {
       return [];
     }
     const titles: string[] = this.topTitles(8);
-    const prompt: string = buildKeywordPrompt(artists, genres, titles, '', this.recentTagSummary(100));
+    const prompt: string = buildKeywordPrompt(artists, genres, titles, '',
+      this.recentTagSummary(RecommendSettings.getInstance().getKwRecentWindow()),
+      RecommendSettings.getInstance().isKwDualWindow() ? this.longTermTagSummary(10) : [],
+      RecommendSettings.getInstance().getKwRecentWindow());
     const startedAt: number = Date.now();
     let words: string[] = [];
     if (mode === 'cloud') {
@@ -861,6 +870,162 @@ export class HeartRadio {
   }
 
   /**
+   * 以歌找歌：用一首**种子歌**重建候选池
+   *
+   * 三路召回（实测：一首种子约 200~400 首候选、其中 90% 是没听过的）：
+   *   ① 同歌手作品（关键词搜单曲）
+   *   ② 种子的风格/情绪关键词搜单曲（补长尾）
+   *   ③ 当前池子里标签相近的歌（如果池子还在）
+   *
+   * 与 refresh() 的区别：召回依据不是画像，而是这一首歌 —— 方向由用户指定。
+   */
+  async buildSeedPool(seed: SongItem): Promise<number> {
+    return this.buildSeedPoolFrom(seed.name, seed.singer);
+  }
+
+  /**
+   * 以歌找歌（按「歌名 + 歌手」）：近期播放条里的种子走这条
+   */
+  async buildSeedPoolFrom(seedName: string, seedSinger: string): Promise<number> {
+    if (this.refreshing) {
+      return 0;
+    }
+    this.refreshing = true;
+    try {
+      const quality: string = PlaySession.getInstance().quality;
+      const gathered: SongItem[] = [];
+      const seen: Set<string> = new Set<string>();
+      const push = (item: SongItem): void => {
+        const key: string = songKeyOfItem(item);
+        if (seen.has(key) || item.name.trim().length === 0) {
+          return;
+        }
+        seen.add(key);
+        gathered.push(item);
+      };
+
+      // 标签 → 关键词（风格 + 情绪，最多 2 个）
+      const tags: string[] = TagStore.getInstance().getLoose(seedName, seedSinger);
+      const keywords: string[] = [];
+      for (const tag of tags) {
+        if (tag.startsWith('风格:') || tag.startsWith('情绪:')) {
+          keywords.push(tag.substring(3));
+        }
+      }
+      hilog.info(0x0001, 'HeartRadio', '以歌找歌：种子「%{public}s」，关键词 %{public}s',
+        seedName, keywords.slice(0, 2).join('/'));
+
+      // 平台跟随「设置 → 推荐 → 平台」那一项（qq / 网易 / 酷我…）
+      const seedSource: string = RecommendSettings.getInstance().getSource();
+      const useChannels: boolean = RecommendSettings.getInstance().isSeedUseChannels();
+      const usePlaylists: boolean = RecommendSettings.getInstance().isSeedUsePlaylists();
+      hilog.info(0x0001, 'HeartRadio', '以歌找歌通道：单曲/歌手 %{public}s｜歌单 %{public}s',
+        String(useChannels), String(usePlaylists));
+
+      // ① 同歌手
+      const artist: string = seedSinger.split(/[、,\/&]/)[0].trim();
+      if (useChannels && artist.length > 0) {
+        try {
+          const list = await searchMusic(artist, seedSource, 1, 30);
+          for (const info of list) {
+            push(songFromSearch(info, quality));
+          }
+        } catch (e) {
+          hilog.warn(0x0001, 'HeartRadio', '以歌找歌：同歌手失败 %{public}s', String(e));
+        }
+      }
+      // ② 关键词单曲（最多 2 个词，各 20 首）
+      for (const kw of keywords.slice(0, 2)) {
+        if (!useChannels) {
+          break;
+        }
+        try {
+          const list = await searchMusic(kw, seedSource, 1, 20);
+          for (const info of list) {
+            push(songFromSearch(info, quality));
+          }
+        } catch (e) {
+          hilog.warn(0x0001, 'HeartRadio', '以歌找歌：关键词「%{public}s」失败', kw);
+        }
+      }
+      // ④ 关键词歌单（原「歌单搜索」模式）：搜歌单 → 展开曲目
+      if (usePlaylists) {
+        const platforms: string[] = [seedSource];
+        for (const kw of keywords.slice(0, 2)) {
+          try {
+            const outcome = await searchPlaylistsAll(kw, platforms, 1, 3);
+            for (const pl of outcome.items) {
+              try {
+                const detail: LxListDetail = await getPlaylistDetailAll(pl.source, pl.id);
+                for (const info of detail.list) {
+                  push(songFromSearch(info, quality));
+                }
+              } catch (e) {
+                // 单张歌单失败不影响其它
+              }
+              if (gathered.length > 400) {
+                break;
+              }
+            }
+          } catch (e) {
+            hilog.warn(0x0001, 'HeartRadio', '以歌找歌：歌单搜索「%{public}s」失败', String(e));
+          }
+        }
+      }
+
+      // ③ 当前池子里标签相近的
+      const store: TagStore = TagStore.getInstance();
+      for (const item of this.poolOrder) {
+        const itemTags: string[] = store.getLoose(item.name, item.singer);
+        let hit: boolean = false;
+        for (const t of itemTags) {
+          for (const kw of keywords.slice(0, 2)) {
+            if (t.endsWith(':' + kw)) {
+              hit = true;
+              break;
+            }
+          }
+          if (hit) {
+            break;
+          }
+        }
+        if (hit) {
+          push(item);
+        }
+        if (gathered.length > 500) {
+          break;
+        }
+      }
+
+      if (gathered.length === 0) {
+        hilog.warn(0x0001, 'HeartRadio', '以歌找歌：一首都没召回');
+        return 0;
+      }
+      hilog.info(0x0001, 'HeartRadio', '以歌找歌：召回 %{public}d 首', gathered.length);
+
+      /*
+       * 用这批替换当前池 —— 但先把「正在放的那首」处理掉。
+       *
+       * 之前只换池、没停播也没清队列：旧队列还在响，探索页卡片却已经换成新的，
+       * 用户看到「歌没变、卡片变了」。现在跟 reloadPool 一样：记下原来在不在播 →
+       * 停播 → 清队列 → 换池 → 广播，由探索页重铺卡片并按原来的播放状态决定起播。
+       */
+      const wasPlaying: boolean =
+        (AppStorage.get<string>('ps_player_status') ?? 'idle') === 'playing';
+      AppStorage.setOrCreate('heart_reload_play', wasPlaying ? 1 : 0);
+      void LxPlayer.getInstance().stop();
+      PlaySession.getInstance().clearAllQueue();
+      this.unloadPool();
+      await this.applyLibrary(gathered, undefined, new Set<string>(), new Map<string, string>());
+      // 通知界面：卡片重铺 + 队列重挂（探索页订阅 heart_reload_at）
+      AppStorage.setOrCreate('heart_reload_at', Date.now());
+      return gathered.length;
+    } finally {
+      this.refreshing = false;
+    }
+  }
+
+  /**
    * 用**现有画像**重算一次关键词（不导入歌单）
    *
    * 场景：外部歌单没拉到歌、或者用户就是想按当前口味重新生成一批召回词。
@@ -900,6 +1065,37 @@ export class HeartRadio {
       hilog.warn(0x0001, 'HeartRadio', '重算画像失败：%{public}s', String(e));
       return [];
     }
+  }
+
+  /**
+   * **长期**标签分布（全部画像 doc，不限最近）
+   *
+   * 与 recentTagSummary 配对使用：近期看趋势，长期看基线。
+   */
+  private longTermTagSummary(count: number): string[] {
+    const counter: Map<string, number> = new Map<string, number>();
+    const store: TagStore = TagStore.getInstance();
+    for (const doc of this.interestDocs) {
+      const tags: string[] = store.getLoose(doc.name, doc.singer);
+      for (const tag of tags) {
+        const cut: number = tag.indexOf(':');
+        const dim: string = cut > 0 ? tag.substring(0, cut) : '';
+        const word: string = cut > 0 ? tag.substring(cut + 1) : tag;
+        if (dim !== '风格' && dim !== '情绪' && dim !== '场景' && dim !== '主题') {
+          continue;
+        }
+        counter.set(word, (counter.get(word) ?? 0) + 1);
+      }
+    }
+    if (counter.size === 0) {
+      return [];
+    }
+    const words: string[] = HeartRadio.topKeys(counter, count);
+    const out: string[] = [];
+    for (const word of words) {
+      out.push(`${word}×${counter.get(word) ?? 0}`);
+    }
+    return out;
   }
 
   /**

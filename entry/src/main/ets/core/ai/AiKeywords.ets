@@ -160,7 +160,8 @@ export function aiKeywordsService(): AiKeywordsService {
  *   - 给 8 个词的上限：召回预算有限，词越多每个词分到的页数越少
  */
 export function buildKeywordPrompt(artists: string[], genres: string[], titles: string[],
-  desc: string = '', recentTags: string[] = []): string {
+  desc: string = '', recentTags: string[] = [], longTags: string[] = [],
+  recentWindow: number = 100): string {
   const artistText: string = artists.length > 0 ? artists.join('、') : '（暂无）';
   const genreText: string = genres.length > 0 ? genres.join('、') : '（暂无）';
   const titleText: string = titles.length > 0 ? titles.join('、') : '（暂无）';
@@ -175,8 +176,22 @@ export function buildKeywordPrompt(artists: string[], genres: string[], titles: 
    * 我们已经打好的「风格/情绪/场景」，直接告诉它「古风×12、伤感×9」比列十首歌名准得多。
    * 标签一个都没有（没开智能打标 / 新装的库）才回退到歌名 —— 也就是老行为。
    */
+  /*
+   * 双窗口：长期 + 近期一起给。
+   *
+   * 只看「最近 100 首」会被短期偏科带跑（重度用户 100 首只覆盖两三天），
+   * 而只给长期又反应太慢。两份一起给，并明确让模型「以长期为主、近期为辅」，
+   * 它才能判断这是趋势还是波动。
+   */
+  if (longTags.length > 0) {
+    prompt += '长期听歌标签（全部历史）：' + longTags.join('、') + '\n';
+  }
   if (recentTags.length > 0) {
-    prompt += '近期听歌标签（最近 100 首统计）：' + recentTags.join('、') + '\n';
+    prompt += `近期听歌标签（最近 ${recentWindow} 首统计）：` + recentTags.join('、') + '\n';
+    if (longTags.length > 0) {
+      prompt += '说明：以「长期听歌标签」为主；近期标签只反映最近几天的偏好，'
+        + '如果两者差异明显，请保留 2~3 个长期标签，避免关键词全部集中在近期那一类。\n';
+    }
     prompt += '最近的歌名（仅作补充，不要在关键词里出现歌名）：' + titleText + '\n';
   } else {
     prompt += '最近在听的歌：' + titleText + '\n';

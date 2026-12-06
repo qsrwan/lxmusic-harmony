@@ -47,6 +47,10 @@ export struct ProfileSettingsView {
   @Prop bottomInset: number = 0;
   @StorageLink(K_WINDOW_WIDTH) windowWidth: number = 0;
   @StorageLink(K_AI_KEYWORD_MODE) kwMode: string = 'off';
+  /** 关键词近期窗口（首） */
+  @StorageLink('recommend_kw_window') kwWindow: number = 300;
+  /** 是否同时给长期分布 */
+  @StorageLink('recommend_kw_dual') kwDual: boolean = true;
   @StorageLink(K_AI_CLOUD_BASE) cloudBase: string = '';
   @StorageLink(K_AI_CLOUD_KEY) cloudKey: string = '';
   @StorageLink(K_AI_CLOUD_MODEL) cloudModel: string = '';
@@ -325,6 +329,54 @@ export struct ProfileSettingsView {
           .padding({ left: 16, right: 16, top: 14, bottom: 14 })
           .borderRadius(R_CARD)
           .backgroundColor(C_CARD)
+
+        // ---- 关键词统计窗口 ----
+        Column({ space: 8 }) {
+          Text('生成关键词时统计多少首')
+            .fontSize(15)
+            .fontColor(C_TEXT)
+            .width('100%')
+            .textAlign(TextAlign.Start)
+          Row({ space: 8 }) {
+            ForEach([100, 300, 500], (n: number) => {
+              Text(n + ' 首')
+                .fontSize(13)
+                .fontColor(this.kwWindow === n ? Color.White : C_TEXT)
+                .backgroundColor(this.kwWindow === n ? C_RED : C_BG)
+                .borderRadius(14)
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .onClick(() => {
+                  this.kwWindow = n;
+                  RecommendSettings.getInstance().setKwRecentWindow(n);
+                })
+            }, (n: number) => 'kwv_' + n + '_' + this.kwWindow)
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Start)
+          HintText({
+            text: '统计最近 N 首的标签分布给模型参考。\n'
+              + '100 首：反应快，但重度使用只覆盖两三天，容易被短期偏科带跑；\n'
+              + '300 首（推荐）：约两三周，能平滑掉一两天的偏科；\n'
+              + '500 首：更稳，反应更慢。',
+          })
+          Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
+          ToggleSetting({
+            label: '同时给「长期分布」做参照',
+            value: this.kwDual,
+            onPick: (next: boolean) => {
+              this.kwDual = next;
+              RecommendSettings.getInstance().setKwDualWindow(next);
+            },
+          })
+          HintText({
+            text: '开（默认）：把「全部历史」和「最近 N 首」两份分布都给模型，并让它以长期为主、近期为辅。\n'
+              + '关：只给近期，模型更容易跟着最近几天走。',
+          })
+        }
+        .width(cardWidthOf(this.windowWidth))
+        .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+        .borderRadius(R_CARD)
+        .backgroundColor(C_CARD)
 
         // ---- 关键词更新策略 ----
         Column({ space: 10 }) {

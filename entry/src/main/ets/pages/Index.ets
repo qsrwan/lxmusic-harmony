@@ -40,6 +40,8 @@ import { TagDimsView } from '../views/TagDimsView';
 import { CloudLogView } from '../views/CloudLogView';
 import { CloudLogDetailView } from '../views/CloudLogDetailView';
 import { PoolSettingsView } from '../views/PoolSettingsView';
+import { TasteCheckupView } from '../views/TasteCheckupView';
+import { SeedDiscoverView } from '../views/SeedDiscoverView';
 import { I_BOOK, I_BOOK_FILL, I_CHEVRON_DOWN, I_CLOSE, I_ECHO, I_ECHO_FILL, I_EXPLORE, I_EXPLORE_FILL,
   I_HOME, I_HOME_FILL, I_IDENTIFY, I_PERSON, I_PERSON_FILL, I_SEARCH, I_SELECT_ALL, IconGlyph } from '../ui/Icons';
 import { MiniBarView } from '../views/MiniBar';
@@ -124,6 +126,10 @@ const PAGE_CLOUD_LOG: string = 'cloud_log';
 const PAGE_CLOUD_LOG_DETAIL: string = 'cloud_log_detail';
 /** 候选池设置 */
 const PAGE_POOL_SETTINGS: string = 'pool_settings';
+/** 口味体检 */
+const PAGE_TASTE_CHECKUP: string = 'taste_checkup';
+/** 发现相似歌曲（种子入口页） */
+const PAGE_SEED_DISCOVER: string = 'seed_discover';
 /** 在线歌单 / 在线榜单详情 */
 const PAGE_ONLINE: string = 'online';
 /** WebDAV 云端音乐设置（服务器地址 / 账号密码 / 曲库管理） */
@@ -1412,6 +1418,14 @@ struct Index {
       this.go(PAGE_POOL_SETTINGS);
       return;
     }
+    if (action === 'taste_checkup') {
+      this.go(PAGE_TASTE_CHECKUP);
+      return;
+    }
+    if (action === 'seed_discover') {
+      this.go(PAGE_SEED_DISCOVER);
+      return;
+    }
     if (action === 'webdav') {
       this.go(PAGE_WEBDAV);
       return;
@@ -1874,6 +1888,22 @@ struct Index {
         }
       }
       .titleBar(this.titleBarOptions('候选池'))
+
+    } else if (name === PAGE_TASTE_CHECKUP) {
+      HdsNavDestination() {
+        WidePane({ fadeTop: HDS_TITLE_BAR_HEIGHT + this.topInset + 10 }) {
+          TasteCheckupView({ bottomInset: this.bottomInset, topInset: HDS_TITLE_BAR_HEIGHT + this.topInset })
+        }
+      }
+      .titleBar(this.titleBarOptions('口味体检'))
+
+    } else if (name === PAGE_SEED_DISCOVER) {
+      HdsNavDestination() {
+        WidePane({ fadeTop: HDS_TITLE_BAR_HEIGHT + this.topInset + 10 }) {
+          SeedDiscoverView({ bottomInset: this.bottomInset, topInset: HDS_TITLE_BAR_HEIGHT + this.topInset })
+        }
+      }
+      .titleBar(this.titleBarOptions('发现相似歌曲'))
 } else if (name === PAGE_WEBDAV) {
       HdsNavDestination() {
         WidePane({ fadeTop: HDS_TITLE_BAR_HEIGHT + this.topInset + 10 }) {
@@ -2204,6 +2234,9 @@ struct Index {
               ExploreView({
                 topInset: this.topInset + HDS_TITLE_BAR_HEIGHT,
                 bottomInset: this.bottomInset + 96,
+                onNavigate: (action: string) => {
+                  this.onSettingAction(action);
+                },
                 // 心动模式的自动起播只允许发生在「本页确实是当前页签」时：
                 // 页签内容会被框架提前挂载，不传这个标志就会在冷启动/切页签时抢播（见 ExploreView）
                 active: this.activeTabKey === TAB_KEY_EXPLORE,
