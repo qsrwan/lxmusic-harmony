@@ -40,6 +40,7 @@ import { HeartTrace } from './HeartTrace';
 import { HeartImpr } from './HeartImpr';
 import { TagService } from '../tag/TagService';
 import { TagStore } from '../tag/TagStore';
+import { LocalLibrary } from '../sync/LocalLibrary';
 import { TagMatcher } from '../tag/TagVocab';
 import { normalizeTag } from '../tag/TagLibrary';
 import { songKeyOf, songKeyOfItem } from './HeartIdentity';
@@ -1573,6 +1574,21 @@ export class HeartRadio {
    *
    * 开关：设置 → 心动模式与画像 → 实验功能 →「收藏池随机插入」。
    */
+  /**
+   * 这首歌是否在「不喜欢的歌曲」名单里
+   *
+   * 名单来自「设置 → 同步 → 不喜欢的歌曲」（LocalLibrary，洛雪 name@singer 格式）。
+   * 匹配全部交给 LocalLibrary.isDisliked()：它已经处理大小写、trim、
+   * 「只填歌名」「只填歌手」两种残缺规则。
+   */
+  private isDislikedSong(song: SongItem): boolean {
+    try {
+      return LocalLibrary.getInstance().isDisliked(song.name, song.singer);
+    } catch (e) {
+      return false;
+    }
+  }
+
   private maybeMixLiked(cards: ExploreCard[]): ExploreCard[] {
     const settings: RecommendSettings = RecommendSettings.getInstance();
     if (!settings.isLikedPool() || cards.length < 3) {
@@ -1687,6 +1703,7 @@ export class HeartRadio {
     }
     const picks: HeartPick[] = this.engine.nextBatch(count, this.shownIds);
     const out: ExploreCard[] = [];
+    let dislikedDropped: number = 0;
     for (let i = 0; i < picks.length; i++) {
       const pick: HeartPick = picks[i];
       if (pick.item === null) {
@@ -1700,6 +1717,12 @@ export class HeartRadio {
       if (this.shownKeys.has(key)) {
         continue;
       }
+      // 播放列表最后一道关：不喜欢名单里的歌不进队列
+      // （池子清洗只在新建池时跑，缓存恢复/增量补池会绕过去，所以这里必须再挡一次）
+      if (this.isDislikedSong(song)) {
+        dislikedDropped += 1;
+        continue;
+      }
       this.shownIds.add(song.id);
       this.shownKeys.add(key);
       seenKeys.push(key);
@@ -1709,6 +1732,10 @@ export class HeartRadio {
       // 跨会话记住「这首歌推过了」：重新加载/重启之后它不会再被召回
       // 先按「临时」记账：真播了再升级成长期（见 played / completed）
       HeartSeen.getInstance().add(seenKeys, RecommendSettings.getInstance().getTempExcludeMs());
+    }
+    if (dislikedDropped > 0) {
+      hilog.info(0x0001, 'HeartRadio', '出歌时过滤不喜欢：挡掉 %{public}d 首（本批 %{public}d 首）',
+        dislikedDropped, out.length);
     }
     // 收藏池：按概率抽一首插进来（默认关）
     const mixed: ExploreCard[] = this.maybeMixLiked(out);

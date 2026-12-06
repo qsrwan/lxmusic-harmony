@@ -800,31 +800,16 @@ export class HeartPool {
     let dropDismissed: number = 0;
     let dropDisliked: number = 0;
     /*
-     * 「不喜欢的歌曲」有两份名单，之前只认了推荐页长按那份（DismissedSongs），
-     * 设置在「同步 → 不喜欢的歌曲」里手动加的规则（LocalLibrary）完全没进过滤 ——
-     * 用户加了黑名单却发现心动模式照推。
+     * 「不喜欢的歌曲」有两份名单：
+     *   ① 推荐页长按「不感兴趣」→ DismissedSongs
+     *   ② 设置 → 同步 → 不喜欢的歌曲 → LocalLibrary（洛雪 name@singer 格式）
+     * 之前只查了 ①，所以 ② 里加的规则对心动模式完全无效。
      *
-     * 规则串格式是 name@singer（洛雪同款）；歌手留空表示「只要歌名对上就算」。
+     * 匹配直接用 LocalLibrary 现成的 isDisliked()：它已经处理了大小写、trim、
+     * 「只填歌名」「只填歌手」两种残缺规则，自己再写一套容易漏。
      */
-    const dislikedExact: Set<string> = new Set<string>();
-    const dislikedNames: Set<string> = new Set<string>();
-    try {
-      for (const rule of LocalLibrary.getInstance().dislikeRuleList()) {
-        const cut: number = rule.indexOf('@');
-        const n: string = (cut >= 0 ? rule.substring(0, cut) : rule).trim().toLowerCase();
-        const a: string = (cut >= 0 ? rule.substring(cut + 1) : '').trim().toLowerCase();
-        if (n.length === 0) {
-          continue;
-        }
-        if (a.length === 0) {
-          dislikedNames.add(n);
-        } else {
-          dislikedExact.add(n + '\u0001' + a);
-        }
-      }
-    } catch (e) {
-      hilog.warn(DOMAIN, TAG, '读取不喜欢名单失败');
-    }
+    const library: LocalLibrary = LocalLibrary.getInstance();
+    const dislikeRules: string[] = library.dislikeRuleList();
     for (const song of songs) {
       const name: string = song.name.trim();
       const singer: string = song.singer.trim();
@@ -836,9 +821,10 @@ export class HeartPool {
         dropDismissed += 1;
         continue;
       }
-      const ln: string = name.toLowerCase();
-      const ls: string = singer.toLowerCase();
-      if (dislikedNames.has(ln) || dislikedExact.has(ln + '\u0001' + ls)) {
+      if (library.isDisliked(name, singer)) {
+        if (dropDisliked < 5) {
+          hilog.info(DOMAIN, TAG, '不喜欢名单命中：%{public}s - %{public}s', name, singer);
+        }
         dropDisliked += 1;
         continue;
       }
@@ -867,6 +853,9 @@ export class HeartPool {
     hilog.info(DOMAIN, TAG,
       '清洗池子：%{public}d → %{public}d（同名 %{public}d / 不感兴趣 %{public}d / 不喜欢名单 %{public}d / 空字段 %{public}d）',
       songs.length, out.length, dropDup, dropDismissed, dropDisliked, dropEmpty);
+    // 名单本身有没有被读进来：0 条就要去查同步设置里到底存没存
+    hilog.info(DOMAIN, TAG, '不喜欢名单：%{public}d 条%s', dislikeRules.length,
+      dislikeRules.length > 0 ? `｜前 ${Math.min(3, dislikeRules.length)} 条：${dislikeRules.slice(0, 3).join(' / ')}` : '');
     return out;
   }
 
