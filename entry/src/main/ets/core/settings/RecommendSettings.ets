@@ -138,6 +138,8 @@ interface RecommendSettingsData {
   likedDropPercent?: number;
   /** 是否让「收藏的在线歌单」参与召回（默认关：收藏的歌不该直接进池） */
   collectedChannel?: boolean;
+  /** 候选池「重新加载」时是否丢掉关键词缓存、重新问一次云端（默认开） */
+  kwRefreshOnReload?: boolean;
   /** 实验：用歌词判语种（会覆盖模型/歌名判出的语种） */
   lyricLang?: boolean;
   /** 平台语种字段（QQ language，免费且准） */
@@ -263,6 +265,7 @@ export class RecommendSettings {
   private likedDropPercent: number = 100;
   /** 收藏歌单召回：默认关 */
   private collectedChannel: boolean = false;
+  private kwRefreshOnReload: boolean = true;
   /** 歌词判语种（实验功能，默认开） */
   private lyricLang: boolean = true;
   /** 平台语种字段：默认开 */
@@ -369,6 +372,7 @@ export class RecommendSettings {
       likedMode: this.likedMode,
       likedDropPercent: this.likedDropPercent,
       collectedChannel: this.collectedChannel,
+      kwRefreshOnReload: this.kwRefreshOnReload,
       lyricLang: this.lyricLang,
       platformLang: this.platformLang,
       aiThinking: this.aiThinking,
@@ -490,6 +494,9 @@ export class RecommendSettings {
     }
     if (data.collectedChannel !== undefined) {
       this.collectedChannel = data.collectedChannel;
+    }
+    if (data.kwRefreshOnReload !== undefined) {
+      this.kwRefreshOnReload = data.kwRefreshOnReload;
     }
     if (data.lyricLang !== undefined) {
       this.lyricLang = data.lyricLang;
@@ -1275,6 +1282,20 @@ export class RecommendSettings {
     }
     this.collectedChannel = on;
     AppStorage.setOrCreate('recommend_collected_channel', on);
+    this.write();
+  }
+
+  /** 重新加载候选池时是否重算关键词 */
+  isKwRefreshOnReload(): boolean {
+    return this.kwRefreshOnReload;
+  }
+
+  setKwRefreshOnReload(on: boolean): void {
+    if (on === this.kwRefreshOnReload) {
+      return;
+    }
+    this.kwRefreshOnReload = on;
+    AppStorage.setOrCreate('recommend_kw_refresh_reload', on);
     this.write();
   }
 

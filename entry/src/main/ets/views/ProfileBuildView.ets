@@ -315,6 +315,26 @@ export struct ProfileBuildView {
     }
   }
 
+  /** 不导入歌单，直接用现有画像重算一次关键词 */
+  private async recalcProfile(): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    this.message = '正在用现有画像重算…';
+    try {
+      const words: string[] = await sharedHeartRadio().refreshProfileKeywords();
+      if (words.length === 0) {
+        this.message = '重算失败：云端没配置或没有画像数据（先听几首歌）';
+      } else {
+        this.message = `已按现有画像重算：${words.length} 个词\n${words.join('、')}`;
+      }
+      this.profileReadout = sharedHeartRadio().describeProfile();
+    } finally {
+      this.busy = false;
+    }
+  }
+
   private saveDesc(): void {
     RecommendSettings.getInstance().setProfileDesc(this.profileDesc.trim());
     this.message = '画像描述已保存';
@@ -548,6 +568,27 @@ export struct ProfileBuildView {
             .onClick(() => {
               void this.startBuild();
             })
+          /*
+           * 「没拉到歌也能重算」的入口。
+           *
+           * 外部歌单拉取失败、或用户压根不想导入歌单时，用当前画像（历史 + 收藏 + 标签）
+           * 直接问一次云端，重新生成一批召回词 —— 不用非得先导入成功。
+           */
+          Button(this.busy ? '处理中…' : '不导入，用现有画像重算')
+            .width('100%')
+            .height(40)
+            .fontSize(13.5)
+            .fontColor(C_TEXT)
+            .backgroundColor(C_BG)
+            .borderRadius(10)
+            .enabled(!this.busy)
+            .onClick(() => {
+              void this.recalcProfile();
+            })
+          HintText({
+            text: '外部歌单拉不到、或者你就是想按当前口味换一批词时用这个：'
+              + '直接拿播放历史 + 收藏 + 标签统计问一次云端，不依赖导入是否成功。',
+          })
           /*
            * 结果按行渲染：一条 Text 里塞 \n 时，长句在某些字体/宽度下会被压成
            * 单行加省略号（用户看到的「…」就是这么来的）。拆成多行分别布局，

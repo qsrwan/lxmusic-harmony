@@ -59,8 +59,17 @@ const GROUP_THEME: SettingRowDef[] = [
  * 目前只有一项「清空不感兴趣名单」：标记入口在推荐页（长按「推荐歌曲」/「私人雷达」的大卡），
  * 但那里只能加、不能撤，所以这里给一个后悔的出口。这一行是本页自己处理的（action 不走壳层）。
  */
-const GROUP_RECOMMEND: SettingRowDef[] = [
+const GROUP_HEART: SettingRowDef[] = [
   { icon: I_HEART, title: '心动模式与画像（实验）', action: 'heart_import' },
+];
+
+/**
+ * 「清空不感兴趣名单」单独一张卡
+ *
+ * 原来它和「心动模式与画像」挨在同一张卡里、上下只隔一条 0.6 的分割线，
+ * 手指一滑就点错（一个进设置、一个直接弹清空确认）。拆成两张卡、中间留 14 的间距。
+ */
+const GROUP_DISMISS: SettingRowDef[] = [
   { icon: I_STAR, title: '清空不感兴趣名单', action: 'clear_dismissed' },
 ];
 
@@ -380,9 +389,16 @@ export struct SettingsView {
           }
           .width(cardWidthOf(this.windowWidth))
 
-          // ------------------------------------------------ 推荐
+          // ------------------------------------------------ 心动模式
           Column({ space: 14 }) {
-            this.cardGroup(GROUP_RECOMMEND)
+            this.cardGroup(GROUP_HEART)
+            this.hint('智能打标、候选池、召回关键词、建立画像都在里面；实验功能，默认关闭。')
+          }
+          .width(cardWidthOf(this.windowWidth))
+
+          // ------------------------------------------------ 不感兴趣名单（单独一张卡）
+          Column({ space: 14 }) {
+            this.cardGroup(GROUP_DISMISS)
             this.hint('推荐页长按「推荐歌曲」或「私人雷达」的大卡可以标「不感兴趣」，'
               + '标过的歌不会再出现在这两排里；这里可以一次性清空。')
           }
