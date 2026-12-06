@@ -150,6 +150,8 @@ interface RecommendSettingsData {
   tagIntervalSec?: number;
   /** 上次打标结束时间（跨进程持久化，防止每次冷启动都打一遍） */
   tagLastRunAt?: number;
+  /** 说明页内容版本（改版后老用户会再看一次） */
+  exploreIntroVersion?: number;
   /** 用户自己写的画像描述（可选，会带进云端关键词提示词） */
   profileDesc?: string;
   importedAt?: number;
@@ -265,6 +267,7 @@ export class RecommendSettings {
   /** 打标最短间隔（秒），默认 180 */
   private tagIntervalSec: number = 180;
   private tagLastRunAt: number = 0;
+  private exploreIntroVersion: number = 0;
   /** 自定义画像描述：用户手写「我喜欢什么」，为空时只用行为数据 */
   private profileDesc: string = '';
   /** 什么时候建立的（A 的有效期从这一刻算） */
@@ -360,6 +363,7 @@ export class RecommendSettings {
       aiWordsAt: this.aiWordsAt,
       tagIntervalSec: this.tagIntervalSec,
       tagLastRunAt: this.tagLastRunAt,
+      exploreIntroVersion: this.exploreIntroVersion,
       profileDesc: this.profileDesc,
       importedAt: this.importedAt,
       importedUsed: this.importedUsed,
@@ -489,6 +493,9 @@ export class RecommendSettings {
     }
     if (data.tagLastRunAt !== undefined) {
       this.tagLastRunAt = data.tagLastRunAt;
+    }
+    if (data.exploreIntroVersion !== undefined) {
+      this.exploreIntroVersion = data.exploreIntroVersion;
     }
     if (data.profileDesc !== undefined) {
       this.profileDesc = data.profileDesc;
@@ -1183,6 +1190,19 @@ export class RecommendSettings {
 
   setTagLastRunAt(at: number): void {
     this.tagLastRunAt = at;
+    this.write();
+  }
+
+  /** 说明页内容版本 */
+  getExploreIntroVersion(): number {
+    return this.exploreIntroVersion;
+  }
+
+  setExploreIntroVersion(v: number): void {
+    if (v === this.exploreIntroVersion) {
+      return;
+    }
+    this.exploreIntroVersion = v;
     this.write();
   }
 

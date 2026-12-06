@@ -27,7 +27,7 @@ import { ExploreCard, HeartRadio, sharedHeartRadio } from '../core/heart/HeartRa
 import { HeartPick } from '../core/heart/HeartTypes';
 import { CoverStore } from '../core/music/CoverStore';
 import { RecommendSettings } from '../core/settings/RecommendSettings';
-import { ExploreIntroContent } from './ExploreIntroView';
+import { ExploreIntroContent, INTRO_VERSION } from './ExploreIntroView';
 import { C_RED, C_TEXT, F_SUB } from '../ui/Theme';
 import { CoverArt, EmptyState } from '../ui/Widgets';
 import { I_CHEVRON_DOWN, I_DISC, I_HEART, I_HEART_FILLED, I_PAUSE, I_PLAY } from '../ui/Icons';
@@ -208,7 +208,9 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
 
   aboutToAppear(): void {
     // 第一次进探索页：先给一页说明（按钮 / 算法 / 自动补歌 / 去哪调设置）
-    this.introVisible = !RecommendSettings.getInstance().isExploreIntroSeen();
+    // 看过旧版说明也算「没看过新版」：内容大改时让老用户再看一次
+    this.introVisible = !RecommendSettings.getInstance().isExploreIntroSeen()
+      || RecommendSettings.getInstance().getExploreIntroVersion() < INTRO_VERSION;
     this.seedFromCurrent();
     /*
      * 1) 首屏快照：直接摆上次排好的那 20 首，**不建向量库、不打分**。
@@ -1119,11 +1121,11 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
             })
           }
           .width('100%')
-          .constraintSize({ maxHeight: '78%' })
+          .constraintSize({ maxHeight: '88%' })
           .scrollBar(BarState.Off)
           .align(Alignment.Top)
         }
-        .width('88%')
+        .width('93%')
         .borderRadius(18)
         .backgroundColor('#F2FFFFFF')
         .shadow({ radius: 24, color: '#66000000', offsetX: 0, offsetY: 8 })
