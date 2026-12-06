@@ -862,6 +862,15 @@ export class HeartPool {
   /** 入口：收藏的在线歌单（最贴口味，给满新鲜度下限） */
   private static async poolCollected(ctx: PoolCtx): Promise<void> {
     const t0: number = Date.now();
+    /*
+     * 收藏的在线歌单默认**不参与召回**。
+     *
+     * 原因：这条渠道会把「你已经收藏过的歌」直接灌进候选池 —— 用户的心动模式期待的是
+     * 「新歌」，收藏的歌不该因为来自收藏歌单就占一批位置。需要的话在候选池设置里打开。
+     */
+    if (!RecommendSettings.getInstance().isCollectedChannel()) {
+      return;
+    }
     try {
       const collected = CollectedPlaylists.getInstance().list()
         .filter(p => p.source === ctx.source).slice(0, 2);

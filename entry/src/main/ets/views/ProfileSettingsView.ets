@@ -420,7 +420,7 @@ export struct ProfileSettingsView {
                     this.kwMode = mode;
                     RecommendSettings.getInstance().setAiKeywordMode(mode);
                   })
-              }, (mode: string) => 'kwmode_' + mode)
+              }, (mode: string) => 'kwmode_' + mode + '_' + this.kwMode)
             }
             .width('100%')
             .justifyContent(FlexAlign.Start)

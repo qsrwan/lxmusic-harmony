@@ -132,6 +132,12 @@ interface RecommendSettingsData {
   likedSpread?: boolean;
   /** 收藏池：按概率随机抽一首插进队列（不再每批固定加入） */
   likedPool?: boolean;
+  /** 收藏歌在候选池里的处理方式：off=不参与 / random=随机插入 / normal=正常参与 */
+  likedMode?: string;
+  /** 候选池里的收藏歌被过滤掉的概率（0~100） */
+  likedDropPercent?: number;
+  /** 是否让「收藏的在线歌单」参与召回（默认关：收藏的歌不该直接进池） */
+  collectedChannel?: boolean;
   /** 实验：用歌词判语种（会覆盖模型/歌名判出的语种） */
   lyricLang?: boolean;
   /** 平台语种字段（QQ language，免费且准） */
@@ -251,6 +257,12 @@ export class RecommendSettings {
   private likedSpread: boolean = true;
   /** 喜欢随机池：默认关（打开后按 20% 概率抽一首） */
   private likedPool: boolean = false;
+  /** 收藏歌模式（默认 random：原来的 20% 随机插入） */
+  private likedMode: string = 'random';
+  /** 收藏歌被过滤的概率：默认 100（等于不参与） */
+  private likedDropPercent: number = 100;
+  /** 收藏歌单召回：默认关 */
+  private collectedChannel: boolean = false;
   /** 歌词判语种（实验功能，默认开） */
   private lyricLang: boolean = true;
   /** 平台语种字段：默认开 */
@@ -354,6 +366,9 @@ export class RecommendSettings {
       lyricProbe: this.lyricProbe,
       likedSpread: this.likedSpread,
       likedPool: this.likedPool,
+      likedMode: this.likedMode,
+      likedDropPercent: this.likedDropPercent,
+      collectedChannel: this.collectedChannel,
       lyricLang: this.lyricLang,
       platformLang: this.platformLang,
       aiThinking: this.aiThinking,
@@ -466,6 +481,15 @@ export class RecommendSettings {
     }
     if (data.likedPool !== undefined) {
       this.likedPool = data.likedPool;
+    }
+    if (data.likedMode !== undefined && data.likedMode.length > 0) {
+      this.likedMode = data.likedMode;
+    }
+    if (data.likedDropPercent !== undefined) {
+      this.likedDropPercent = data.likedDropPercent;
+    }
+    if (data.collectedChannel !== undefined) {
+      this.collectedChannel = data.collectedChannel;
     }
     if (data.lyricLang !== undefined) {
       this.lyricLang = data.lyricLang;
@@ -1203,6 +1227,54 @@ export class RecommendSettings {
       return;
     }
     this.exploreIntroVersion = v;
+    this.write();
+  }
+
+  /**
+   * 收藏歌模式
+   *   off    不参与推荐（从候选池里过滤掉）
+   *   random 只在每批 20% 概率里抽一首（其余时段的收藏歌被过滤）
+   *   normal 正常参与打分（不特殊处理）
+   */
+  getLikedMode(): string {
+    return this.likedMode;
+  }
+
+  setLikedMode(mode: string): void {
+    if (mode === this.likedMode) {
+      return;
+    }
+    this.likedMode = mode;
+    AppStorage.setOrCreate('recommend_liked_mode', mode);
+    this.write();
+  }
+
+  /** 收藏歌被过滤的概率（0~100） */
+  getLikedDropPercent(): number {
+    return this.likedDropPercent;
+  }
+
+  setLikedDropPercent(pct: number): void {
+    const v: number = pct < 0 ? 0 : (pct > 100 ? 100 : Math.round(pct));
+    if (v === this.likedDropPercent) {
+      return;
+    }
+    this.likedDropPercent = v;
+    AppStorage.setOrCreate('recommend_liked_drop', v);
+    this.write();
+  }
+
+  /** 收藏的在线歌单是否参与召回 */
+  isCollectedChannel(): boolean {
+    return this.collectedChannel;
+  }
+
+  setCollectedChannel(on: boolean): void {
+    if (on === this.collectedChannel) {
+      return;
+    }
+    this.collectedChannel = on;
+    AppStorage.setOrCreate('recommend_collected_channel', on);
     this.write();
   }
 

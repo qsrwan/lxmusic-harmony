@@ -30,6 +30,11 @@ export struct PoolSettingsView {
   @StorageLink(K_PREFER_ORIGINAL) preferOriginal: boolean = true;
   @StorageLink(K_LIKED_SPREAD) likedSpread: boolean = true;
   @StorageLink(K_LIKED_POOL) likedPool: boolean = false;
+  /** 收藏歌模式：off / random / normal */
+  @StorageLink('recommend_liked_drop') likedDropPercent: number = 100;
+  /** 手动输入框的文字（与滑块双向同步） */
+  @State likedDropText: string = '100';
+  @StorageLink('recommend_collected_channel') collectedChannel: boolean = false;
 
   @State busy: boolean = false;
   @State message: string = '';
@@ -40,6 +45,14 @@ export struct PoolSettingsView {
     }
     const days: number = Math.floor(hours / 24);
     return `${days} 天`;
+  }
+
+
+
+
+
+  aboutToAppear(): void {
+    this.likedDropText = String(this.likedDropPercent);
   }
 
   private async reloadPool(): Promise<void> {
@@ -140,7 +153,7 @@ export struct PoolSettingsView {
                 this.tempExcludeHours = hours;
                 RecommendSettings.getInstance().setTempExcludeHours(hours);
               })
-            }, (hours: number) => 'temph_' + hours)
+            }, (hours: number) => 'temph_' + hours + '_' + this.tempExcludeHours)
           }
           .width('100%')
           .justifyContent(FlexAlign.Start)
@@ -160,7 +173,7 @@ export struct PoolSettingsView {
                 this.playedCooldownHours = hours;
                 RecommendSettings.getInstance().setPlayedCooldownHours(hours);
               })
-            }, (hours: number) => 'playedh_' + hours)
+            }, (hours: number) => 'playedh_' + hours + '_' + this.playedCooldownHours)
           }
           .width('100%')
           .justifyContent(FlexAlign.Start)
@@ -202,17 +215,89 @@ export struct PoolSettingsView {
               + '关：按打分正常排（亲和 + 收藏标记会让收藏的歌占优，可能挤在一起）。',
           })
           Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
+          Text('收藏过的歌怎么处理')
+            .fontSize(15)
+            .fontColor(C_TEXT)
+            .width('100%')
+            .textAlign(TextAlign.Start)
+          Text(`候选池里出现收藏过的歌时，按 ${this.likedDropPercent}% 的概率直接筛掉`)
+            .fontSize(12.5)
+            .fontColor(C_TEXT_WEAK)
+            .width('100%')
+            .textAlign(TextAlign.Start)
+          Row({ space: 10 }) {
+            Slider({
+              value: this.likedDropPercent,
+              min: 0,
+              max: 100,
+              step: 5,
+              style: SliderStyle.OutSet,
+            })
+              .layoutWeight(1)
+              .selectedColor(C_RED)
+              .blockColor(C_RED)
+              .onChange((value: number) => {
+                const v: number = Math.round(value);
+                if (v === this.likedDropPercent) {
+                  return;
+                }
+                this.likedDropPercent = v;
+                this.likedDropText = String(v);
+                RecommendSettings.getInstance().setLikedDropPercent(v);
+              })
+            Text(`${this.likedDropPercent}%`)
+              .fontSize(14)
+              .fontColor(C_TEXT)
+              .width(48)
+              .textAlign(TextAlign.End)
+          }
+          .width('100%')
+
+          // 手动输入：拖不准的时候直接填数字
+          Row({ space: 8 }) {
+            Text('直接填')
+              .fontSize(12.5)
+              .fontColor(C_TEXT_WEAK)
+            TextInput({ text: this.likedDropText, placeholder: '0 ~ 100' })
+              .type(InputType.Number)
+              .width(90)
+              .height(34)
+              .fontSize(13)
+              .backgroundColor(C_BG)
+              .borderRadius(8)
+              .onChange((value: string) => {
+                this.likedDropText = value;
+                const n: number = Number(value);
+                if (value.length > 0 && !isNaN(n) && n >= 0 && n <= 100) {
+                  this.likedDropPercent = Math.round(n);
+                  RecommendSettings.getInstance().setLikedDropPercent(Math.round(n));
+                }
+              })
+            Text('%')
+              .fontSize(12.5)
+              .fontColor(C_TEXT_WEAK)
+            Blank()
+          }
+          .width('100%')
+
+          HintText({
+            text: '收藏歌可能通过「账号推荐」等渠道混进候选池 —— 这里控制的是**筛掉多少**。\n'
+              + '100%：收藏过的歌完全不参与（推荐全是没收藏过的）；\n'
+              + '50%：一半筛掉、一半按正常打分参与；\n'
+              + '0%：全都保留（收藏标记会让它们更容易出现，可能挤在一起）。',
+          })
+          Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
           ToggleSetting({
-            label: '收藏池随机插入（约 20% 概率）',
-            value: this.likedPool,
+            label: '收藏的在线歌单参与召回',
+            value: this.collectedChannel,
             onPick: (next: boolean) => {
-              this.likedPool = next;
-              RecommendSettings.getInstance().setLikedPool(next);
+              this.collectedChannel = next;
+              RecommendSettings.getInstance().setCollectedChannel(next);
             },
           })
           HintText({
-            text: '开：每批有 20% 概率从收藏里随机抽一首插进来 —— 不是每批都加。\n'
-              + '关：收藏的歌只按正常召回进候选池。',
+            text: '关（默认）：不把「你收藏过的歌单」直接灌进候选池 —— 收藏过的歌不该因为来自收藏歌单就占位置。\n'
+              + '开：收藏歌单里的歌也会被召回（老版本行为）。',
           })
         }
         .width(cardWidthOf(this.windowWidth))
