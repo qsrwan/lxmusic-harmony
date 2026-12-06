@@ -274,134 +274,29 @@ export struct ProfileSettingsView {
       Column({ space: 14 }) {
         Column().height(this.topInset + 6).width('100%')
 
-        // ---- 建立画像 ----
-        Column({ space: 10 }) {
-﻿          Text('可以加多张：同平台多张、跨平台混着加都行')
-            .fontSize(13)
-            .fontColor(C_TEXT_WEAK)
+        // ---- 建立 / 调整画像（下级页：外部 + 本机一起建立）----
+        Column({ space: 8 }) {
+          Button('建立 / 调整画像（外部歌单 + 本机歌单）›')
             .width('100%')
-            .textAlign(TextAlign.Start)
-          Row({ space: 8 }) {
-            ForEach(['tx', 'wy', 'kw', 'kg'], (key: string) => {
-              Text(PLATFORM_NAMES[key])
-                .fontSize(13)
-                .fontColor(this.importPlatform === key ? Color.White : C_TEXT)
-                .backgroundColor(this.importPlatform === key ? C_RED : C_BG)
-                .borderRadius(14)
-                .padding({ left: 14, right: 14, top: 6, bottom: 6 })
-                .onClick(() => {
-                  this.importPlatform = key;
-                })
-            }, (key: string) => 'implat_' + key)
-          }
-          .width('100%')
-          .justifyContent(FlexAlign.Start)
-          Row({ space: 8 }) {
-            TextInput({ placeholder: '歌单 ID 或整条分享链接', text: this.tidText })
-              .height(42)
-              .fontSize(14)
-              .borderRadius(10)
-              .backgroundColor(C_BG)
-              .layoutWeight(1)
-              .onChange((value: string) => {
-                this.tidText = value;
-              })
-            Button('添加')
-              .height(42)
-              .fontSize(14)
-              .fontColor(Color.White)
-              .backgroundColor(C_RED)
-              .borderRadius(10)
-              .enabled(!this.busy)
-              .onClick(() => {
-                this.addPending();
-              })
-          }
-          .width('100%')
-          if (this.pending.length > 0) {
-            Column({ space: 6 }) {
-              ForEach(this.pending, (item: PendingPlaylist, index: number) => {
-                Row({ space: 8 }) {
-                  Text(PLATFORM_NAMES[item.platform])
-                    .fontSize(11)
-                    .fontColor(Color.White)
-                    .backgroundColor(C_RED)
-                    .borderRadius(8)
-                    .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-                  Text(item.id)
-                    .fontSize(12)
-                    .fontColor(C_TEXT)
-                    .layoutWeight(1)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Text('移除')
-                    .fontSize(12)
-                    .fontColor(C_TEXT_WEAK)
-                    .onClick(() => {
-                      this.removePending(index);
-                    })
-                }
-                .width('100%')
-                .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-                .borderRadius(8)
-                .backgroundColor(C_BG)
-              }, (item: PendingPlaylist, index: number) => 'pend_' + index + '_' + item.platform + item.id)
-            }
-            .width('100%')
-          }
-          if (this.lastImportText.length > 0) {
-            Text(this.lastImportText)
-              .fontSize(12)
-              .fontColor(C_TEXT_WEAK)
-              .width('100%')
-              .textAlign(TextAlign.Start)
-          }
-          Row({ space: 8 }) {
-            Toggle({ type: ToggleType.Checkbox, isOn: this.useCloudAnalyze })
-              .onChange((on: boolean) => {
-                this.useCloudAnalyze = on;
-              })
-            Text('全部导入后，用云端模型分析合并结果')
-              .fontSize(14)
-              .fontColor(C_TEXT)
-            Blank()
-          }
-          .width('100%')
-          HintText({
-              text: '歌单 ID 就取分享链接里那串数字：'
-                + 'y.qq.com/n/ryqq/playlist/9812278204 里的 9812278204。'
-                + '也可以直接粘整条分享链接，会自动识别。',
-            })
-            HintText({
-            text: '勾选后：等所有歌单都拉完，把合并去重后的样本（前 30 首）一次性发给云端模型，'
-              + '让它总结 8 个「风格 / 场景」关键词。只调一次模型，不会每张歌单各调一次。'
-              + '\n需先在「云端模型配置」填 Key；不勾选则只更新口味向量。',
-          })
-          Button(this.busy ? '正在导入…' : ('全部导入并建立画像（' + this.pending.length + ' 张）'))
-            .width('100%')
-            .height(42)
-            .fontSize(15)
-            .fontColor(Color.White)
-            .backgroundColor(C_RED)
+            .height(44)
+            .fontSize(14)
+            .fontColor(C_TEXT)
+            .backgroundColor(C_BG)
             .borderRadius(10)
-            .enabled(!this.busy && this.pending.length > 0)
             .onClick(() => {
-              void this.importAll();
+              this.onNavigate('profile_build');
             })
-          if (this.message.length > 0) {
-            Text(this.message)
-              .fontSize(12)
-              .fontColor(C_TEXT)
-              .width('100%')
-              .textAlign(TextAlign.Start)
-          }
+          HintText({
+            text: '外部歌单（QQ / 网易云 / 酷我 / 酷狗，可多张混加）和本机歌单（收藏 / 试听列表 / 自建）'
+              + '都在那一页里选，全部加载完再一起建立画像；画像描述也在那里写。',
+          })
         }
         .width(cardWidthOf(this.windowWidth))
-        .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
         .borderRadius(R_CARD)
         .backgroundColor(C_CARD)
 
-                  // ---- 召回关键词来源 ----
+          // ---- 召回关键词来源 ----
           Column({ space: 8 }) {
             Text('召回关键词来源')
               .fontSize(15)
@@ -430,62 +325,6 @@ export struct ProfileSettingsView {
           .padding({ left: 16, right: 16, top: 14, bottom: 14 })
           .borderRadius(R_CARD)
           .backgroundColor(C_CARD)
-
-// ---- 用户画像描述 ----
-        Column({ space: 10 }) {
-          Text('用户画像描述')
-            .fontSize(15)
-            .fontColor(C_TEXT)
-            .width('100%')
-            .textAlign(TextAlign.Start)
-          Text(this.profileReadout)
-            .fontSize(13)
-            .fontColor(C_TEXT)
-            .width('100%')
-            .textAlign(TextAlign.Start)
-            .lineHeight(19)
-          HintText({
-            text: '上面这行是系统从你的收听记录里读出来的（只读）。'
-              + '下面你可以自己补一句「我喜欢什么」——它会跟着画像一起送去生成召回词，'
-              + '冷启动或口味跑偏时特别有用。留空则只用行为数据。',
-          })
-          TextArea({ placeholder: '例如：喜欢古风和国风女声，晚上跑步时听说唱，不要电音', text: this.profileDesc })
-            .height(76)
-            .fontSize(13)
-            .borderRadius(10)
-            .backgroundColor(C_BG)
-            .onChange((value: string) => {
-              this.profileDesc = value;
-            })
-          Row({ space: 8 }) {
-            Button('保存描述')
-              .height(38)
-              .fontSize(13)
-              .fontColor(Color.White)
-              .backgroundColor(C_RED)
-              .borderRadius(10)
-              .onClick(() => {
-                RecommendSettings.getInstance().setProfileDesc(this.profileDesc);
-                this.profileReadout = sharedHeartRadio().describeProfile();
-                this.message = '画像描述已保存（' + this.profileDesc.length + ' 字）';
-              })
-            Button('刷新读数')
-              .height(38)
-              .fontSize(13)
-              .fontColor(C_TEXT)
-              .backgroundColor(C_BG)
-              .borderRadius(10)
-              .onClick(() => {
-                this.profileReadout = sharedHeartRadio().describeProfile();
-              })
-            Blank()
-          }
-          .width('100%')
-        }
-        .width(cardWidthOf(this.windowWidth))
-        .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-        .borderRadius(R_CARD)
-        .backgroundColor(C_CARD)
 
         // ---- 关键词更新策略 ----
         Column({ space: 10 }) {
