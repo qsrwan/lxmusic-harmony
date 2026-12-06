@@ -144,6 +144,18 @@ interface RecommendSettingsData {
   shownCooldownEnabled?: boolean;
   /** 短冷却分钟数（默认 120） */
   shownCooldownMinutes?: number;
+  /** 关键词「近期」窗口（首）：100 / 300 / 500 */
+  kwRecentWindow?: number;
+  /** 是否同时给「长期分布」（默认开） */
+  kwDualWindow?: boolean;
+  /** 口味体检入口（默认开） */
+  tasteCheckupEnabled?: boolean;
+  /** 「以歌找歌」（种子模式）入口（默认开） */
+  seedRadioEnabled?: boolean;
+  /** 种子模式：同歌手 + 关键词单曲（新搜索） */
+  seedUseChannels?: boolean;
+  /** 种子模式：关键词歌单搜索（原歌单模式） */
+  seedUsePlaylists?: boolean;
   /** 实验：用歌词判语种（会覆盖模型/歌名判出的语种） */
   lyricLang?: boolean;
   /** 平台语种字段（QQ language，免费且准） */
@@ -272,6 +284,12 @@ export class RecommendSettings {
   private kwRefreshOnReload: boolean = true;
   private shownCooldownEnabled: boolean = true;
   private shownCooldownMinutes: number = 120;
+  private kwRecentWindow: number = 300;
+  private kwDualWindow: boolean = true;
+  private tasteCheckupEnabled: boolean = true;
+  private seedRadioEnabled: boolean = true;
+  private seedUseChannels: boolean = true;
+  private seedUsePlaylists: boolean = true;
   /** 歌词判语种（实验功能，默认开） */
   private lyricLang: boolean = true;
   /** 平台语种字段：默认开 */
@@ -381,6 +399,12 @@ export class RecommendSettings {
       kwRefreshOnReload: this.kwRefreshOnReload,
       shownCooldownEnabled: this.shownCooldownEnabled,
       shownCooldownMinutes: this.shownCooldownMinutes,
+      kwRecentWindow: this.kwRecentWindow,
+      kwDualWindow: this.kwDualWindow,
+      tasteCheckupEnabled: this.tasteCheckupEnabled,
+      seedRadioEnabled: this.seedRadioEnabled,
+      seedUseChannels: this.seedUseChannels,
+      seedUsePlaylists: this.seedUsePlaylists,
       lyricLang: this.lyricLang,
       platformLang: this.platformLang,
       aiThinking: this.aiThinking,
@@ -511,6 +535,24 @@ export class RecommendSettings {
     }
     if (data.shownCooldownMinutes !== undefined && data.shownCooldownMinutes > 0) {
       this.shownCooldownMinutes = data.shownCooldownMinutes;
+    }
+    if (data.kwRecentWindow !== undefined && data.kwRecentWindow > 0) {
+      this.kwRecentWindow = data.kwRecentWindow;
+    }
+    if (data.kwDualWindow !== undefined) {
+      this.kwDualWindow = data.kwDualWindow;
+    }
+    if (data.tasteCheckupEnabled !== undefined) {
+      this.tasteCheckupEnabled = data.tasteCheckupEnabled;
+    }
+    if (data.seedRadioEnabled !== undefined) {
+      this.seedRadioEnabled = data.seedRadioEnabled;
+    }
+    if (data.seedUseChannels !== undefined) {
+      this.seedUseChannels = data.seedUseChannels;
+    }
+    if (data.seedUsePlaylists !== undefined) {
+      this.seedUsePlaylists = data.seedUsePlaylists;
     }
     if (data.lyricLang !== undefined) {
       this.lyricLang = data.lyricLang;
@@ -1342,6 +1384,90 @@ export class RecommendSettings {
     }
     this.shownCooldownMinutes = minutes;
     AppStorage.setOrCreate('recommend_shown_minutes', minutes);
+    this.write();
+  }
+
+  /** 关键词的「近期」窗口（首） */
+  getKwRecentWindow(): number {
+    return this.kwRecentWindow;
+  }
+
+  setKwRecentWindow(n: number): void {
+    if (n <= 0 || n === this.kwRecentWindow) {
+      return;
+    }
+    this.kwRecentWindow = n;
+    AppStorage.setOrCreate('recommend_kw_window', n);
+    this.write();
+  }
+
+  /** 是否同时给长期分布 */
+  isKwDualWindow(): boolean {
+    return this.kwDualWindow;
+  }
+
+  setKwDualWindow(on: boolean): void {
+    if (on === this.kwDualWindow) {
+      return;
+    }
+    this.kwDualWindow = on;
+    AppStorage.setOrCreate('recommend_kw_dual', on);
+    this.write();
+  }
+
+  /** 口味体检入口开关 */
+  isTasteCheckupEnabled(): boolean {
+    return this.tasteCheckupEnabled;
+  }
+
+  setTasteCheckupEnabled(on: boolean): void {
+    if (on === this.tasteCheckupEnabled) {
+      return;
+    }
+    this.tasteCheckupEnabled = on;
+    AppStorage.setOrCreate('recommend_taste_checkup', on);
+    this.write();
+  }
+
+  /** 「以歌找歌」入口开关 */
+  isSeedRadioEnabled(): boolean {
+    return this.seedRadioEnabled;
+  }
+
+  setSeedRadioEnabled(on: boolean): void {
+    if (on === this.seedRadioEnabled) {
+      return;
+    }
+    this.seedRadioEnabled = on;
+    AppStorage.setOrCreate('recommend_seed_radio', on);
+    this.write();
+  }
+
+  /** 种子模式：同歌手 + 关键词单曲 */
+  isSeedUseChannels(): boolean {
+    return this.seedUseChannels;
+  }
+
+  setSeedUseChannels(on: boolean): void {
+    if (on === this.seedUseChannels) {
+      return;
+    }
+    this.seedUseChannels = on;
+    AppStorage.setOrCreate('recommend_seed_channels', on);
+    this.write();
+  }
+
+  /** 种子模式：关键词歌单搜索 */
+  isSeedUsePlaylists(): boolean {
+    return this.seedUsePlaylists;
+  }
+
+  setSeedUsePlaylists(on: boolean): void {
+    if (on === this.seedUsePlaylists) {
+      return;
+    }
+    this.seedUsePlaylists = on;
+    AppStorage.setOrCreate('recommend_seed_playlists', on);
     this.write();
   }
 

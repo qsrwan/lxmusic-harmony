@@ -48,6 +48,8 @@ export struct HeartImportView {
   /** 收藏打散 / 收藏池（两项独立开关） */
   @StorageLink('recommend_liked_spread') likedSpread: boolean = true;
   @StorageLink('recommend_liked_pool') likedPool: boolean = false;
+  /** 口味体检入口是否显示 */
+  @StorageLink('recommend_taste_checkup') tasteCheckup: boolean = true;
   /** 智能打标开关（卡片在下级页） */
   @StorageLink('recommend_tag_mode') tagMode: boolean = false;
   @State tagCount: number = 3;
@@ -413,6 +415,18 @@ export struct HeartImportView {
               .onClick(() => {
                 this.onNavigate('explore_intro');
               })
+            if (this.tasteCheckup) {
+              Button('口味体检 ›')
+                .width('100%')
+                .height(42)
+                .fontSize(13.5)
+                .fontColor(C_TEXT)
+                .backgroundColor(C_BG)
+                .borderRadius(10)
+                .onClick(() => {
+                  this.onNavigate('taste_checkup');
+                })
+            }
             Button('云端请求记录 ›')
               .width('100%')
               .height(42)
@@ -425,6 +439,7 @@ export struct HeartImportView {
               })
             HintText({
               text: '使用说明：每个按钮做什么、推荐怎么算、想改去哪里。\n'
+                + '口味体检：最近听歌的风格/情绪分布与艺人集中度，看口味是否越推越窄。\n'
                 + '云端请求记录：每次调用云端的时间、原因（为什么发）、请求与回答正文 —— 查 token 去向用。',
             })
           }

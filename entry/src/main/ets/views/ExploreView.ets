@@ -26,6 +26,7 @@ import { ListenTracker } from '../core/history/ListenTracker';
 import { ExploreCard, HeartRadio, sharedHeartRadio } from '../core/heart/HeartRadio';
 import { HeartPick } from '../core/heart/HeartTypes';
 import { CoverStore } from '../core/music/CoverStore';
+import { ListenLog, ListenSong } from '../core/history/ListenLog';
 import { RecommendSettings } from '../core/settings/RecommendSettings';
 import { ExploreIntroContent, INTRO_VERSION } from './ExploreIntroView';
 import { C_RED, C_TEXT, F_SUB } from '../ui/Theme';
@@ -105,6 +106,40 @@ const REFILL_AHEAD: number = 3;
 /** 双击喜欢后那颗大红心停留多久（毫秒） */
 const HEART_FLASH_MS: number = 650;
 
+/** 种子条的数据源：配合 LazyForEach 滚动，划出屏幕的项会被回收销毁 */
+class SeedSource implements IDataSource {
+  private items: ListenSong[] = [];
+  private listeners: DataChangeListener[] = [];
+
+  totalCount(): number {
+    return this.items.length;
+  }
+
+  getData(index: number): ListenSong {
+    return this.items[index];
+  }
+
+  set(next: ListenSong[]): void {
+    this.items = next;
+    for (const l of this.listeners) {
+      l.onDataReloaded();
+    }
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    if (this.listeners.indexOf(listener) < 0) {
+      this.listeners.push(listener);
+    }
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    const i: number = this.listeners.indexOf(listener);
+    if (i >= 0) {
+      this.listeners.splice(i, 1);
+    }
+  }
+}
+
 @Component
 export struct ExploreView {
   @Prop topInset: number = 0;
@@ -119,6 +154,8 @@ export struct ExploreView {
    * 见 maybeAutoPlay。
    */
   @Prop @Watch('onActiveChanged') active: boolean = false;
+  /** 页面跳转（由 Index 注入）：'seed_discover' 打开发现相似 */
+  onNavigate: (action: string) => void = () => {};
   @State cards: ExploreCard[] = [];
   /** 当前是第几张；只增不减 —— 翻过去的回不来 */
   @State index: number = 0;
@@ -179,10 +216,23 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
   @State reshuffling: boolean = false;
   /** 正在「换新」：重新拉候选池（网络），比换一批重 */
   @State renewing: boolean = false;
+  @State seeding: boolean = false;
   /** 首次进入的说明页（看过就落盘，不再自动弹） */
   @State introVisible: boolean = false;
   /** 设置页点「重新加载候选池」后置一次时间戳：卡片与队列要跟着重铺 */
   @StorageLink('heart_reload_at') @Watch('onPoolReloaded') reloadAt: number = 0;
+
+  /** 以歌找歌入口开关 */
+  @StorageLink('recommend_seed_radio') seedRadioOn: boolean = true;
+  /** 顶部「近期播放」种子（横向滚动） */
+  @State recentSeeds: ListenSong[] = [];
+  /** 正在用哪一条种子找歌（显示「找…」） */
+  @State seedingName: string = '';
+  /** 「下滑换下一首」淡入淡出（2.5 秒翻一次 = 5 秒一轮） */
+  @State hintOn: boolean = true;
+  private hintTimer: number = -1;
+  /** 种子条数据源（LazyForEach：滚出去的项销毁） */
+  private seedSource: SeedSource = new SeedSource();
 
   /**
    * 首屏「接着上次」：从上次播放队列里取当前这首往后最多 20 首
@@ -208,6 +258,22 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
   }
 
   aboutToAppear(): void {
+    // 「下滑换下一首」淡出/淡入循环：2.5 秒翻一次，一个来回 5 秒
+    if (this.hintTimer < 0) {
+      this.hintTimer = setInterval(() => {
+        this.hintOn = !this.hintOn;
+      }, 2500);
+    }
+    // 顶部种子条：从最近播放里**随机抽** 6 首（每次进页面不一样）
+    const pool: ListenSong[] = ListenLog.getInstance().recentSongs(40);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j: number = Math.floor(Math.random() * (i + 1));
+      const tmp: ListenSong = pool[i];
+      pool[i] = pool[j];
+      pool[j] = tmp;
+    }
+    this.recentSeeds = pool.slice(0, 6);
+    this.seedSource.set(this.recentSeeds);
     // 第一次进探索页：先给一页说明（按钮 / 算法 / 自动补歌 / 去哪调设置）
     // 看过旧版说明也算「没看过新版」：内容大改时让老用户再看一次
     this.introVisible = !RecommendSettings.getInstance().isExploreIntroSeen()
@@ -367,6 +433,13 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
   }
 
   /** 无声地把 Swiper 拨到某页（不触发「用户滑动」的处理） */
+  aboutToDisappear(): void {
+    if (this.hintTimer >= 0) {
+      clearInterval(this.hintTimer);
+      this.hintTimer = -1;
+    }
+  }
+
   private jumpTo(target: number): void {
     // 翻到这一张 = 用户看到了 → 进「挑了没听」冷却池（没看到的歌不进）
     if (target >= 0 && target < this.cards.length) {
@@ -614,6 +687,49 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
       await this.radio.reloadPool();
     } finally {
       this.renewing = false;
+    }
+  }
+
+  /** 以当前这张卡为种子，重建候选池（以歌找歌） */
+  /** 用「近期播放条」里某一条当种子找歌 */
+  private async seedFromRecent(song: ListenSong): Promise<void> {
+    if (this.seedingName.length > 0) {
+      return;
+    }
+    this.seedingName = song.name;
+    try {
+      const n: number = await this.radio.buildSeedPoolFrom(song.name, song.singer);
+      if (n <= 0) {
+        return;
+      }
+      const cards: ExploreCard[] = this.radio.batch(BATCH_SIZE);
+      if (cards.length === 0) {
+        return;
+      }
+      this.applyCards(cards);
+      this.refreshLikedNow();
+      this.jumpTo(0);
+      this.playCurrent();
+    } finally {
+      this.seedingName = '';
+    }
+  }
+
+  private async seedRadioFromCurrent(): Promise<void> {
+    if (this.seeding) {
+      return;
+    }
+    const card: ExploreCard | null = this.card();
+    if (card === null) {
+      return;
+    }
+    this.seeding = true;
+    try {
+      // buildSeedPool 内部会停播、清队列、换池并广播 heart_reload_at，
+      // 由 onPoolReloaded 统一重铺卡片与队列（避免两次重铺打架）。
+      await this.radio.buildSeedPool(card.item);
+    } finally {
+      this.seeding = false;
     }
   }
 
@@ -919,7 +1035,7 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
           url: this.coverOf(card.item),
           name: card.item.name,
           art: card.item.art,
-          boxSize: 252,
+          boxSize: 208,
           radius: 20,
         })
           .shadow({ radius: 30, color: '#66000000', offsetX: 0, offsetY: 10 })
@@ -963,7 +1079,7 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
       .height('100%')
       .justifyContent(FlexAlign.Center)
       // 上下让位：顶端是导航标题与「下滑换下一首」提示，底端是迷你播放条
-      .padding({ left: 24, right: 24, top: this.topInset + 96, bottom: this.bottomInset + 96 })
+      .padding({ left: 24, right: 24, top: this.topInset + 156, bottom: this.bottomInset + 96 })
 
       if (this.heartFlash) {
         SymbolGlyph(I_HEART_FILLED)
@@ -971,6 +1087,24 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
           .fontColor([C_RED])
           .opacity(0.85)
           .hitTestBehavior(HitTestMode.None)
+      }
+
+      // 左上：「发现相似」入口（点开是独立页面，入口歌从历史里随机抽）
+      if (this.seedRadioOn) {
+        // 高对比度：白底黑字 + 投影，压在深色封面上也一眼能看见
+        Text('发现相似')
+          .fontSize(12.5)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#1A1A1A')
+          .padding({ left: 15, right: 15, top: 8, bottom: 8 })
+          .backgroundColor('#F2FFFFFF')
+          .borderRadius(18)
+          .shadow({ radius: 10, color: '#80000000', offsetX: 0, offsetY: 2 })
+          .margin({ top: this.topInset + 12, left: 12 })
+          .position({ x: 0, y: 0 })
+          .onClick(() => {
+            this.onNavigate('seed_discover');
+          })
       }
 
       // 右上两颗：「换新」重新拉池（网络），「换一批」只换这一屏（本地）
@@ -1019,6 +1153,31 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
           })
           .accessibilityText('换一批歌曲')
           .accessibilityLevel('yes')
+
+          // 「相似」：以当前这首为种子重建候选池（以歌找歌）
+          if (this.seedRadioOn) {
+            Row({ space: 4 }) {
+              if (this.seeding) {
+                LoadingProgress()
+                  .width(14)
+                  .height(14)
+                  .color('#FFFFFF')
+              }
+              Text(this.seeding ? '找…' : '相似')
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor('#FFFFFF')
+            }
+            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+            .backgroundColor('#59000000')
+            .borderRadius(18)
+            .border({ width: 1, color: '#66FFFFFF' })
+            .onClick(() => {
+              void this.seedRadioFromCurrent();
+            })
+            .accessibilityText('以当前这首歌找相似')
+            .accessibilityLevel('yes')
+          }
         }
         .margin({ top: this.topInset + 52, right: 12 })
         .position({ x: '100%', y: 0 })
@@ -1103,7 +1262,12 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
         .position({ x: 0, y: 0 })
         .hitTestBehavior(HitTestMode.None)
 
-      // 顶端提示：下滑换下一首（不挡手势、不挡点击）
+      /*
+       * 「下滑换下一首」：挪到顶部按钮下方那条空白里，并做淡入淡出循环。
+       *
+       * 用户嫌它贴底太远（还得低头找），放这儿正好在封面与按钮之间。
+       * 5 秒一轮（2.5 秒淡出 + 2.5 秒淡入），不挡手势也不挡点击。
+       */
       if (this.cards.length > 0) {
         Column({ space: 2 }) {
           SymbolGlyph(I_CHEVRON_DOWN)
@@ -1116,7 +1280,9 @@ erankUpcoming 20 张 → 20 张，用时 4273ms）：
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Start)
-        .padding({ top: this.topInset + 6 })
+        .padding({ top: this.topInset + 108 })
+        .opacity(this.hintOn ? 1 : 0)
+        .animation({ duration: 1200, curve: Curve.EaseInOut })
         .hitTestBehavior(HitTestMode.None)
       }
       // 说明页的遮罩：铺满整页，挡住下层点击

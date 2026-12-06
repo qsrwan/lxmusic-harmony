@@ -40,6 +40,12 @@ export struct PoolSettingsView {
   /** 出过但没看到的短冷却 */
   @StorageLink('recommend_shown_cooldown') shownCooldown: boolean = true;
   @StorageLink('recommend_shown_minutes') shownMinutes: number = 120;
+  @StorageLink('recommend_taste_checkup') tasteCheckup: boolean = true;
+  @StorageLink('recommend_seed_radio') seedRadio: boolean = true;
+  /** 种子模式：单曲/歌手通道 */
+  @StorageLink('recommend_seed_channels') seedChannels: boolean = true;
+  /** 种子模式：歌单搜索通道 */
+  @StorageLink('recommend_seed_playlists') seedPlaylists: boolean = true;
 
   @State busy: boolean = false;
   @State message: string = '';
@@ -401,6 +407,63 @@ export struct PoolSettingsView {
               + '关：沿用 6 小时内的关键词缓存（和「换新」一样的行为，更省）。\n\n'
               + '注意：「换新」不会清关键词缓存（只有缓存过期才重算）；想立刻换词用这里或'
               + '「画像 » 建立 / 调整画像 » 不导入，用现有画像重算」。',
+          })
+          Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
+          ToggleSetting({
+            label: '探索页显示「相似」（以歌找歌）',
+            value: this.seedRadio,
+            onPick: (next: boolean) => {
+              this.seedRadio = next;
+              RecommendSettings.getInstance().setSeedRadioEnabled(next);
+            },
+          })
+          HintText({
+            text: '开（默认）：探索页右上多一颗「相似」—— 以当前这一首为种子重建候选池：'
+              + '同歌手 + 同风格/情绪关键词 + 池子里标签相近的歌。\n'
+              + '关：只保留「换新」「换一批」。',
+          })
+          ToggleSetting({
+            label: '找歌方式：单曲 / 歌手',
+            value: this.seedChannels,
+            onPick: (next: boolean) => {
+              this.seedChannels = next;
+              RecommendSettings.getInstance().setSeedUseChannels(next);
+            },
+          })
+          HintText({
+            text: '开（默认）：按「同歌手作品 + 种子的风格/情绪关键词」直接搜单曲。\n'
+              + '· 同歌手：把这个人的歌全捞一遍（网易最多 50 首、酷我 30 首）；\n'
+              + '· 关键词：用种子标签里的风格/情绪词搜单曲，补同气质但不同人的歌。\n'
+              + '优点：不受歌单收录范围限制，小众歌手的歌也能挖到；缺点是可能带进翻唱/DJ 版。',
+          })
+          ToggleSetting({
+            label: '找歌方式：关键词歌单（原歌单模式）',
+            value: this.seedPlaylists,
+            onPick: (next: boolean) => {
+              this.seedPlaylists = next;
+              RecommendSettings.getInstance().setSeedUsePlaylists(next);
+            },
+          })
+          HintText({
+            text: '开（默认）：用同样的关键词去搜「歌单」，再展开歌单里的曲目。\n'
+              + '优点：跨歌手多、同气质集中（别人已经按风格挑过一遍）；\n'
+              + '缺点：只覆盖被歌单收录的歌，长尾和小众歌手容易漏。\n\n'
+              + '两个都开（默认）：两条路一起召回，候选最宽（实测一首种子约 200~400 首）。\n'
+              + '只开单曲/歌手：更贴「这个人 / 这类气质」。\n'
+              + '只开歌单：回到原来的歌单聚合思路。',
+          })
+          Divider().strokeWidth(0.6).color(C_TEXT_WEAK).opacity(0.25)
+          ToggleSetting({
+            label: '显示「口味体检」入口',
+            value: this.tasteCheckup,
+            onPick: (next: boolean) => {
+              this.tasteCheckup = next;
+              RecommendSettings.getInstance().setTasteCheckupEnabled(next);
+            },
+          })
+          HintText({
+            text: '开（默认）：在「心动模式与画像 → 帮助」里多一个「口味体检」——'
+              + '看最近听歌的风格/情绪分布、艺人集中度，判断口味是不是越推越窄。',
           })
         }
         .width(cardWidthOf(this.windowWidth))
